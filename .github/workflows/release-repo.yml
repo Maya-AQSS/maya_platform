@@ -32,15 +32,20 @@ name: release-repo
 #   solo-desde-develop  En las PR a main: falla si la PR no sale de develop de este mismo repo (D68). IaC la hace
 #                       obligatoria para fusionar con `dev/scripts/crear-github-apps.sh ramas --exigir-develop`.
 #   version             En cada push a main que no sea del propio bot, y a mano (workflow_dispatch):
-#     1. Versión X.Y.Z:
-#        - con una etiqueta vX.Y.Z anterior en main, la sube según los Conventional Commits llegados desde ella: los
+#     1. Versión: X.Y.Z en las apps y <odoo_series>.X.Y.Z en los módulos de Odoo (__manifest__.py en la raíz), como
+#        19.0.1.1.0: Odoo exige su serie delante (odoo/modules/module.py, check_version) y es la norma de la OCA. El
+#        número es el mismo en el manifiesto, en la etiqueta y en la lista de aplicaciones de Odoo, y al pasar a otra
+#        serie (20.0.1.0.0) no choca con las etiquetas de la anterior. Lo que sube es siempre X.Y.Z:
+#        - con una etiqueta anterior en main (en los módulos, de esa serie), según los Conventional Commits
+#          llegados desde ella: los
 #          mensajes de los commits de main (el squash de develop lleva la lista de sus commits) y los de los commits
 #          de su PR. `tipo!:` o `BREAKING CHANGE:` → mayor; `feat` → menor; cualquier otro → parche;
-#        - sin etiqueta (primera versión de un módulo): la del manifiesto, sin subir (19.0.1.1 → 1.1.0; 0.1 → 0.1.0);
-#        - con `version`, esa.
-#     2. Módulos de Odoo (__manifest__.py en la raíz): 'version' pasa a '<odoo_series>.X.Y.Z' en el commit
-#        `chore(release): X.Y.Z`. Las apps no guardan la versión en ningún fichero: la etiqueta va en el commit de la PR.
-#     3. Etiqueta anotada vX.Y.Z y push (con el commit del manifiesto, de una vez: --atomic) con la GitHub App
+#        - sin etiqueta (primera versión de un módulo): la del manifiesto, sin subir (19.0.1.1 → 19.0.1.1.0; 1.2 →
+#          19.0.1.2.0). No puede ser menor que la instalada: antes, el manifiesto de develop tiene que estar al día;
+#        - con `version`, esa (en los módulos, con la serie o sin ella).
+#     2. En los módulos, 'version' del manifiesto pasa a la versión completa en el commit `chore(release): 19.0.X.Y.Z`.
+#        Las apps no guardan la versión en ningún fichero: la etiqueta va en el commit de la PR.
+#     3. Etiqueta anotada (vX.Y.Z; en los módulos, v19.0.X.Y.Z) y push (con el commit del manifiesto, de una vez: --atomic) con la GitHub App
 #        maya-release, que es excepción de protect-main y protect-develop. Al empujarla una App y no GITHUB_TOKEN, la
 #        etiqueta sí lanza los workflows `on: push: tags` del repo (build-and-publish en las apps).
 #     4. Devuelve main a develop con un commit de fusión, para que la siguiente PR de develop a main lleve solo lo
@@ -57,12 +62,12 @@ on:
   workflow_call:
     inputs:
       version:
-        description: "Versión X.Y.Z a mano (workflow_dispatch). Vacío = la calculada."
+        description: "Versión X.Y.Z a mano (workflow_dispatch); en los módulos, con la serie o sin ella. Vacío = la calculada."
         required: false
         type: string
         default: ""
       odoo_series:
-        description: "Serie de Odoo de los manifiestos: 'version' = '<serie>.X.Y.Z'."
+        description: "Serie de Odoo de los módulos: su versión es <serie>.X.Y.Z. Sin efecto en las apps."
         required: false
         type: string
         default: "19.0"
@@ -73,7 +78,7 @@ on:
         required: false
     outputs:
       version:
-        description: "Versión publicada (X.Y.Z); vacío si no había nada nuevo"
+        description: "Versión publicada (X.Y.Z; en los módulos, 19.0.X.Y.Z); vacío si no había nada nuevo"
         value: ${{ jobs.version.outputs.version }}
 
 jobs:
@@ -174,14 +179,20 @@ jobs:
         run: |
           set -euo pipefail
           sal() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
+          # En los módulos, todo lleva delante la serie de Odoo («19.0.»); en las apps, nada.
           modulo=false
-          [ -f __manifest__.py ] && modulo=true
+          serie=""
+          if [ -f __manifest__.py ]; then
+            [[ "$SERIE" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "::error::odoo_series: «$SERIE» no es una serie de Odoo."; exit 1; }
+            modulo=true
+            serie="$SERIE."
+          fi
           sal modulo "$modulo"
-          ultima=$(git tag --list --merged HEAD --sort=-v:refname 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1 || true)
+          ultima=$(git tag --list --merged HEAD --sort=-v:refname "v$serie*" | grep -E "^v${serie//./\\.}[0-9]+\.[0-9]+\.[0-9]+$" | head -n1 || true)
 
           if [ -n "$MANUAL" ]; then
-            [[ "$MANUAL" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::«$MANUAL» no es una versión X.Y.Z."; exit 1; }
-            v=$MANUAL
+            v=${MANUAL#"$serie"}
+            [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::«$MANUAL» no es una versión ${serie}X.Y.Z."; exit 1; }
             como="indicada a mano"
           elif [ -z "$ultima" ]; then
             if [ "$modulo" != true ]; then
@@ -223,7 +234,7 @@ jobs:
             else
               sube=parche
             fi
-            IFS=. read -r ma mi pa <<<"${ultima#v}"
+            IFS=. read -r ma mi pa <<<"${ultima#"v$serie"}"
             case $sube in
               mayor) v="$((ma + 1)).0.0" ;;
               menor) v="$ma.$((mi + 1)).0" ;;
@@ -232,6 +243,7 @@ jobs:
             como="$sube desde $ultima"
           fi
 
+          v="$serie$v"
           if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then
             echo "::error::La etiqueta v$v ya existe."
             exit 1
@@ -245,15 +257,14 @@ jobs:
         env:
           V: ${{ steps.v.outputs.version }}
           MODULO: ${{ steps.v.outputs.modulo }}
-          SERIE: ${{ inputs.odoo_series }}
           ESCRIBIR_MANIFIESTO: |
             import pathlib, re, sys
-            serie, v = sys.argv[1:]
+            v = sys.argv[1]
             p = pathlib.Path("__manifest__.py")
             with p.open(encoding="utf-8", newline="") as f:
                 t = f.read()
             nuevo, n = re.subn(r"""(["']version["']\s*:\s*)(["'])[^"'\n]*\2""",
-                               lambda m: m.group(1) + m.group(2) + serie + "." + v + m.group(2), t)
+                               lambda m: m.group(1) + m.group(2) + v + m.group(2), t)
             if n != 1:
                 sys.exit(f"__manifest__.py: {n} claves 'version' (se esperaba una)")
             with p.open("w", encoding="utf-8", newline="") as f:
@@ -262,11 +273,11 @@ jobs:
           set -euo pipefail
           refs=("refs/tags/v$V")
           if [ "$MODULO" = true ]; then
-            python3 -c "$ESCRIBIR_MANIFIESTO" "$SERIE" "$V"
+            python3 -c "$ESCRIBIR_MANIFIESTO" "$V"
             if ! git diff --quiet -- __manifest__.py; then
               git add __manifest__.py
               git commit -q -m "chore(release): $V"
-              echo "__manifest__.py: 'version' = '$SERIE.$V'" >> "$GITHUB_STEP_SUMMARY"
+              echo "__manifest__.py: 'version' = '$V'" >> "$GITHUB_STEP_SUMMARY"
             fi
             refs=(HEAD:refs/heads/main "${refs[@]}")
           fi
