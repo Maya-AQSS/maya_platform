@@ -127,5 +127,12 @@ jobs:
           fi
           helm lint charts/maya-common
           helm package charts/maya-common -d /tmp/chart
-          helm push "/tmp/chart/maya-common-$VERSION.tgz" "oci://$REGISTRY/charts"
+          # GHCR a veces no encuentra, al etiquetarlo, el manifiesto que acaba de recibir («failed to perform "Tag" … not
+          # found»). El mismo .tgz da siempre el mismo digest, así que al repetir ya lo encuentra.
+          for i in 1 2 3 4 5; do
+            if helm push "/tmp/chart/maya-common-$VERSION.tgz" "oci://$REGISTRY/charts"; then break; fi
+            [ "$i" -lt 5 ] || { echo "::error::No se ha podido publicar el chart en 5 intentos"; exit 1; }
+            echo "::warning::Publicar el chart ha fallado (intento $i de 5); se repite en $((i * 5)) s"
+            sleep $((i * 5))
+          done
           echo "maya-common $VERSION → \`oci://$REGISTRY/charts/maya-common\`" >> "$GITHUB_STEP_SUMMARY"

@@ -322,7 +322,14 @@ jobs:
           helm lint "${{ inputs.chart_path }}" --set "image.tag=$VERSION"
           CHART=$(helm show chart "${{ inputs.chart_path }}" | awk '/^name:/{print $2}')
           helm package "${{ inputs.chart_path }}" --version "$VERSION" --app-version "$VERSION" -d /tmp/chart
-          helm push "/tmp/chart/${CHART}-${VERSION}.tgz" "oci://$REGISTRY/charts" 2>&1 | tee /tmp/chart-push.log
+          # GHCR a veces no encuentra, al etiquetarlo, el manifiesto que acaba de recibir («failed to perform "Tag" … not
+          # found»). El mismo .tgz da siempre el mismo digest, así que al repetir ya lo encuentra.
+          for i in 1 2 3 4 5; do
+            if helm push "/tmp/chart/${CHART}-${VERSION}.tgz" "oci://$REGISTRY/charts" 2>&1 | tee /tmp/chart-push.log; then break; fi
+            [ "$i" -lt 5 ] || { echo "::error::No se ha podido publicar el chart en 5 intentos"; exit 1; }
+            echo "::warning::Publicar el chart ha fallado (intento $i de 5); se repite en $((i * 5)) s"
+            sleep $((i * 5))
+          done
           echo "CHART=$CHART" >> "$GITHUB_ENV"
           echo "CHART_DIGEST=$(grep -oE 'sha256:[0-9a-f]{64}' /tmp/chart-push.log | head -1)" >> "$GITHUB_ENV"
 
