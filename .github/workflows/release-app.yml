@@ -2,7 +2,7 @@ name: release-app
 # Workflow REUTILIZABLE: versiones de una app de Maya. A main se fusiona cuantas veces haga falta y cada fusión va a
 # desarrollo (build-and-publish.yml). La etiqueta vX.Y.Z se pone solo al ir a producción, y es la que despliega: no
 # construye nada, lleva las mismas imágenes que ya han funcionado en desarrollo (IaC: D68, D82 y D83).
-# Los módulos de Odoo usan release-repo.yml.
+# Los módulos de Odoo usan release-odoo.yml.
 #
 # Uso desde cada app (.github/workflows/release.yml):
 #
