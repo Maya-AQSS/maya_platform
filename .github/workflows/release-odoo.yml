@@ -1,0 +1,489 @@
+name: release-odoo
+# Workflow REUTILIZABLE de los módulos de Odoo de Maya: el mismo recorrido que las apps (release-app.yml), con la versión de
+# Odoo delante, 19.0.X.Y.Z (IaC: D68, D77, D82 y D85; paso F6.4 de plans/2026-11-25_helmfile-entornos_ready.md).
+#
+#   - A main se fusiona cuantas veces haga falta, siempre desde develop. Cada fusión recibe un número nuevo en
+#     __manifest__.py y va sola a desarrollo, sin etiqueta.
+#   - Cuando todo funciona, la etiqueta v19.0.X.Y.Z lleva a producción esa misma imagen. El número no se elige: es el que ya
+#     tiene ese commit en su manifiesto, porque va dentro de la imagen que se ha probado:
+#       git fetch origin && git show origin/main:__manifest__.py | grep version
+#       git tag v19.0.1.2.0 origin/main && git push origin v19.0.1.2.0
+#   - La imagen de Odoo lleva todos los módulos. Si otro tiene cambios sin publicar, producción espera a su etiqueta.
+#
+# Uso desde cada módulo (.github/workflows/release.yml):
+#
+#   on:
+#     push:
+#       branches: [main]
+#       tags: ["v*"]
+#     pull_request:
+#       branches: [main]
+#       types: [opened, synchronize, reopened, edited]
+#     workflow_dispatch:
+#       inputs:
+#         commit:
+#           description: "Commit de main que VA A PRODUCCIÓN, entero (vacío = el último)"
+#           required: false
+#           default: ""
+#   jobs:
+#     release:   # con este nombre: protect-main exige la comprobación «release / solo-desde-develop»
+#       uses: Maya-AQSS/maya_platform/.github/workflows/release-odoo.yml@<commit>
+#       permissions:
+#         contents: read
+#         pull-requests: read
+#       with:
+#         commit: ${{ inputs.commit || '' }}
+#       secrets:   # MAYA_RELEASE_APP_ID, MAYA_RELEASE_APP_KEY, MAYA_DISPATCH_APP_ID y MAYA_DISPATCH_APP_KEY, por nombre
+#
+# Trabajos:
+#   solo-desde-develop   PR a main: falla si no sale de develop de este repo.
+#   version              Push a main: calcula el número con los Conventional Commits que trae (`tipo!:` o `BREAKING CHANGE:`
+#                        → mayor; `feat` → menor; cualquier otro → parche), lo escribe en el manifiesto y lo sube con el
+#                        commit `chore(release): 19.0.X.Y.Z`. Si develop ya traía un número mayor puesto a mano, vale ese.
+#   volver-a-develop     Después: devuelve main a develop.
+#   desarrollo           Después: pide a IaC (build-odoo.yml) que construya la imagen y la lleve a desarrollo, y espera.
+#   etiqueta             A mano o desde el panel: crea la etiqueta de un commit de main, con el número de su manifiesto.
+#   produccion           Push de la etiqueta: comprueba que es la del manifiesto y pide producción a IaC (prod-odoo.yml).
+#
+# Environments del repo: maya-release (solo main) y maya-dev-dispatch (main y etiquetas v*).
+
+on:
+  workflow_call:
+    inputs:
+      commit:
+        description: "Solo con workflow_dispatch: commit de main que se publica, entero. Vacío = el último."
+        required: false
+        type: string
+        default: ""
+      odoo_series:
+        description: "Serie de Odoo: la versión es <serie>.X.Y.Z."
+        required: false
+        type: string
+        default: "19.0"
+    secrets:
+      MAYA_RELEASE_APP_ID:
+        required: false
+      MAYA_RELEASE_APP_KEY:
+        required: false
+      MAYA_DISPATCH_APP_ID:
+        required: false
+      MAYA_DISPATCH_APP_KEY:
+        required: false
+
+jobs:
+  solo-desde-develop:
+    name: solo-desde-develop
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: La PR a main sale de develop de este repo (D68)
+        env:
+          RAMA: ${{ github.head_ref }}
+          ORIGEN: ${{ github.event.pull_request.head.repo.full_name }}
+          DESTINO: ${{ github.base_ref }}
+        run: |
+          if [ "$DESTINO" != main ]; then
+            echo "PR a «$DESTINO»: aquí no se exige nada."
+          elif [ "$RAMA" = develop ] && [ "$ORIGEN" = "$GITHUB_REPOSITORY" ]; then
+            echo "PR de develop a main: bien."
+          else
+            echo "::error title=Solo desde develop::A main solo se llega con una PR desde develop (D68). Esta sale de «$RAMA» ($ORIGEN): ábrela contra develop."
+            exit 1
+          fi
+
+  # No corre con el commit del propio bot. Con dos fusiones seguidas, una sola ejecución puede llevar las dos.
+  version:
+    name: version
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.actor != 'maya-release[bot]' && !startsWith(github.event.head_commit.message, 'chore(release):')
+    runs-on: ubuntu-latest
+    environment: maya-release
+    permissions:
+      contents: read
+      pull-requests: read
+    concurrency:
+      group: version-${{ github.repository }}
+      cancel-in-progress: false
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      commit: ${{ steps.sube.outputs.commit }}
+    steps:
+      - name: Token de la App maya-release
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.MAYA_RELEASE_APP_ID }}
+          private-key: ${{ secrets.MAYA_RELEASE_APP_KEY }}
+          permission-contents: write
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ steps.token.outputs.token }}
+
+      - name: Identidad de la App en git
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          SLUG: ${{ steps.token.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+          id=$(gh api "users/${SLUG}%5Bbot%5D" --jq .id)
+          git config user.name "${SLUG}[bot]"
+          git config user.email "${id}+${SLUG}[bot]@users.noreply.github.com"
+
+      - name: Calcular el número
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SERIE: ${{ inputs.odoo_series }}
+          ANTES: ${{ github.event.before }}
+          LEER: |
+            import ast, re, sys
+            serie, texto = sys.argv[1].split("."), sys.stdin.read()
+            v = str(ast.literal_eval(texto)["version"]).split(".")
+            if len(v) > 3 and v[:2] == serie:
+                v = v[2:]
+            if not 1 <= len(v) <= 3 or not all(re.fullmatch(r"[0-9]+", x) for x in v):
+                sys.exit(f"__manifest__.py: no sé leer la versión {'.'.join(v)!r}")
+            print(".".join(str(int(x)) for x in v + ["0"] * (3 - len(v))))
+        run: |
+          set -euo pipefail
+          [[ "$SERIE" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "::error::odoo_series: «$SERIE» no es una serie de Odoo."; exit 1; }
+          numero_en() { git show "$1:__manifest__.py" | python3 -c "$LEER" "$SERIE"; }
+          mayor() { printf '%s\n' "$@" | sort -V | tail -n1; }
+          # Lo ya numerado: el último commit de versión de main; la primera vez, lo que había antes de esta fusión.
+          base=$(git log --first-parent --format='%H %s' | sed -nE 's/^([0-9a-f]{40}) chore\(release\): .*/\1/p' | sed -n 1p)
+          primera=false
+          if [ -z "$base" ]; then
+            primera=true
+            base=$(git rev-parse HEAD^)
+            if [[ $ANTES =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$ANTES" HEAD 2>/dev/null; then base=$ANTES; fi
+          fi
+          if [ "$base" = "$(git rev-parse HEAD)" ]; then
+            echo "Nada nuevo en main: otra ejecución ya lo ha numerado."
+            echo "version=" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          publicada=$(git tag --list "v$SERIE.*" | grep -E "^v${SERIE//./\\.}\.[0-9]+\.[0-9]+\.[0-9]+$" | sort -V | tail -n1 || true)
+          anterior=$(mayor "$(numero_en "$base")" "$([ -z "$publicada" ] || echo "${publicada#"v$SERIE."}")")
+          ahora=$(numero_en HEAD)
+
+          # Qué trae: el título de cada fusión y los commits de develop que vienen en ella y no venían en la anterior. No vale
+          # el cuerpo del squash ni la lista de la PR: repiten los de antes, porque main vuelve a develop con una fusión.
+          punta_de() {   # la punta de develop en la PR que dejó ese commit en main; vacío si no hay o GitHub no contesta
+            local p; p=$(gh api "repos/$GITHUB_REPOSITORY/commits/$1/pulls" --jq '[.[] | select(.merged_at != null and .base.ref == "main")][0].head.sha // empty' 2>/dev/null) || p=""
+            if [ -n "$p" ] && git cat-file -e "$p^{commit}" 2>/dev/null; then echo "$p"; fi
+          }
+          ya=("$base")
+          if [ "$primera" = false ]; then p=$(punta_de "$(git rev-parse "$base^")"); [ -z "$p" ] || ya+=("$p"); fi
+          mensajes=$(git log --first-parent --format=%s "$base..HEAD")
+          for c in $(git rev-list --first-parent --reverse "$base..HEAD"); do
+            punta=$(punta_de "$c")
+            if [ -z "$punta" ]; then echo "::warning::No encuentro los commits de develop de ${c:0:8}: cuento solo su título."; continue; fi
+            if [ "$primera" = false ] && [ ${#ya[@]} = 1 ]; then   # sin la fusión anterior: desde que main volvió a develop
+              p=$(git rev-list --ancestry-path "$base..$punta" | tail -n1); [ -z "$p" ] || ya+=("$p")
+            fi
+            mensajes+=$'\n'"$(git log --no-merges --format=%B "$punta" --not "${ya[@]}")"
+            ya+=("$punta")
+          done
+          if grep -qE '^[A-Za-z]+(\([^)]*\))?!:' <<<"$mensajes" || grep -qE '^BREAKING[ -]CHANGE:' <<<"$mensajes"; then sube=mayor
+          elif grep -qiE '^feat(\([^)]*\))?:' <<<"$mensajes"; then sube=menor
+          else sube=parche; fi
+          IFS=. read -r ma mi pa <<<"$anterior"
+          case $sube in
+            mayor) v="$((ma + 1)).0.0" ;;
+            menor) v="$ma.$((mi + 1)).0" ;;
+            parche) v="$ma.$mi.$((pa + 1))" ;;
+          esac
+          como="$sube desde $anterior"
+          if [ "$ahora" != "$anterior" ] && [ "$(mayor "$ahora" "$anterior")" = "$ahora" ]; then v=$ahora; como="la que traía develop"; fi
+          echo "Número: $SERIE.$v ($como)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "version=$SERIE.$v" >> "$GITHUB_OUTPUT"
+
+      - name: Escribirlo en el manifiesto y subirlo a main
+        id: sube
+        if: steps.v.outputs.version != ''
+        env:
+          V: ${{ steps.v.outputs.version }}
+          ESCRIBIR: |
+            import pathlib, re, sys
+            p = pathlib.Path("__manifest__.py")
+            with p.open(encoding="utf-8", newline="") as f:
+                t = f.read()
+            nuevo, n = re.subn(r"""(["']version["']\s*:\s*)(["'])[^"'\n]*\2""", lambda m: m.group(1) + m.group(2) + sys.argv[1] + m.group(2), t)
+            if n != 1:
+                sys.exit(f"__manifest__.py: {n} claves 'version' (se esperaba una)")
+            with p.open("w", encoding="utf-8", newline="") as f:
+                f.write(nuevo)
+        run: |
+          set -euo pipefail
+          python3 -c "$ESCRIBIR" "$V"
+          git add __manifest__.py
+          git commit -q --allow-empty -m "chore(release): $V"
+          if ! git push -q origin HEAD:refs/heads/main; then
+            echo "::error::main ha cambiado mientras tanto: la siguiente ejecución, ya en cola, numera las dos cosas."
+            exit 1
+          fi
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  volver-a-develop:
+    name: volver-a-develop
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: ubuntu-latest
+    environment: maya-release
+    permissions: {}
+    concurrency:
+      group: volver-a-develop-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - name: Token de la App maya-release
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.MAYA_RELEASE_APP_ID }}
+          private-key: ${{ secrets.MAYA_RELEASE_APP_KEY }}
+          permission-contents: write
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ steps.token.outputs.token }}
+
+      - name: Identidad de la App en git
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          SLUG: ${{ steps.token.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+          id=$(gh api "users/${SLUG}%5Bbot%5D" --jq .id)
+          git config user.name "${SLUG}[bot]"
+          git config user.email "${id}+${SLUG}[bot]@users.noreply.github.com"
+
+      - name: Devolver main a develop
+        run: |
+          set -euo pipefail
+          for intento in 1 2 3; do
+            git fetch -q origin main develop
+            git checkout -q -B develop origin/develop
+            if git merge-base --is-ancestor origin/main HEAD; then
+              echo "develop ya tiene lo de main."
+              exit 0
+            fi
+            # Lo normal: main es un squash de develop y, encima, el commit del número. Del squash no hay nada que traer si
+            # develop ha pasado por ese mismo contenido: se unen las historias, y no choca aunque develop haya seguido.
+            arboles=$(git log --format=%T "$(git merge-base HEAD origin/main)..HEAD")
+            for c in $(git rev-list --first-parent --reverse "$(git merge-base HEAD origin/main)..origin/main"); do
+              if grep -qx "$(git rev-parse "$c^{tree}")" <<<"$arboles"; then
+                git merge -q --no-ff -s ours -m "chore(release): main de vuelta a develop" "$c"
+              fi
+            done
+            if ! git merge -q --no-ff -m "chore(release): main de vuelta a develop" origin/main; then
+              chocan=$(git diff --name-only --diff-filter=U | tr '\n' ' ')
+              git merge --abort
+              echo "::error::main no vuelve sola a develop: chocan ${chocan:-(sin ficheros)}. Lo termina a mano un administrador del repo: git fetch origin && git switch develop && git pull && git merge origin/main, resuelve el choque, y git push."
+              exit 1
+            fi
+            if git push -q origin HEAD:refs/heads/develop; then
+              echo "main ($(git rev-parse --short origin/main)) devuelta a develop." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "develop ha cambiado mientras tanto; reintento ($intento de 3)."
+          done
+          echo "::error::No he podido empujar develop en 3 intentos: vuelve a lanzar este trabajo."
+          exit 1
+
+  desarrollo:
+    name: desarrollo
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: ubuntu-latest
+    environment: maya-dev-dispatch
+    timeout-minutes: 60
+    permissions: {}
+    steps:
+      - name: Token de la App maya-dev-dispatch
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.MAYA_DISPATCH_APP_ID }}
+          private-key: ${{ secrets.MAYA_DISPATCH_APP_KEY }}
+          owner: Maya-AQSS
+          repositories: IaC
+          permission-actions: write
+
+      - name: Pedir a IaC la imagen y desarrollo
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          FLUJO: build-odoo.yml
+          MODULO: ${{ github.event.repository.name }}
+          V: ${{ needs.version.outputs.version }}
+          COMMIT: ${{ needs.version.outputs.commit }}
+          BIEN: "Está en el Odoo de desarrollo."
+          MAL: "no ha llegado a desarrollo"
+          PAUSA: "15"
+          VECES: "200"
+        run: |
+          set -euo pipefail
+          desde=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          gh workflow run "$FLUJO" -R Maya-AQSS/IaC --ref main -f modulo="$MODULO" -f version="$V" -f source_sha="$COMMIT" \
+            -f source_repo="$GITHUB_REPOSITORY" -f actor="$GITHUB_ACTOR"
+          echo "Pedido a IaC: $MODULO $V (${COMMIT:0:8})"
+          # Se espera a la respuesta para que se vea aquí, en el repo del módulo. Este registro es público: sin direcciones internas.
+          limpia() { sed -E 's#(oci://|https?://)?10(\.[0-9]+){3}(:[0-9]+)?#(registry)#g'; }
+          run=""; fin=""
+          for _ in $(seq "$VECES"); do
+            sleep "$PAUSA"
+            if [ -z "$run" ]; then
+              run=$(gh run list -R Maya-AQSS/IaC -w "$FLUJO" -e workflow_dispatch -L 20 --json databaseId,displayTitle,createdAt \
+                --jq "[.[] | select(.displayTitle == \"$MODULO $V\" and .createdAt >= \"$desde\")][0].databaseId // empty") || run=""
+              [ -n "$run" ] || continue
+            fi
+            fin=$(gh run view "$run" -R Maya-AQSS/IaC --json status,conclusion --jq 'select(.status == "completed").conclusion') || fin=""
+            [ -z "$fin" ] || break
+          done
+          case "$fin" in
+            success)
+              dice=$(gh run view "$run" -R Maya-AQSS/IaC --log 2>/dev/null | sed -nE 's/^[^\t]*\t[^\t]*\t[0-9TZ:.-]+ RESULTADO: //p' | tail -n1 | limpia) || dice=""
+              echo "${dice:-$BIEN}" | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            cancelled) echo "::warning::$MODULO $V: la sustituye una construcción más nueva, que ya la lleva." ;;
+            "") echo "::warning::IaC no ha terminado todavía: mira el panel «Despliegues»." ;;
+            *)
+              motivo=$(gh run view "$run" -R Maya-AQSS/IaC --log-failed 2>/dev/null | sed -n 's/.*##\[error\]//p' | grep -v '^Process completed' | head -n1 | limpia) || motivo=""
+              echo "::error title=$MODULO $V $MAL::${motivo:-El motivo está en su ejecución de $FLUJO, en IaC}"
+              exit 1 ;;
+          esac
+
+  etiqueta:
+    name: etiqueta
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: maya-release
+    permissions: {}
+    steps:
+      - name: Token de la App maya-release
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.MAYA_RELEASE_APP_ID }}
+          private-key: ${{ secrets.MAYA_RELEASE_APP_KEY }}
+          permission-contents: write
+
+      - name: Crear la etiqueta
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          COMMIT: ${{ inputs.commit || github.sha }}
+          SERIE: ${{ inputs.odoo_series }}
+          LEER: |
+            import ast, re, sys
+            serie, texto = sys.argv[1].split("."), sys.stdin.read()
+            v = str(ast.literal_eval(texto)["version"]).split(".")
+            if len(v) > 3 and v[:2] == serie:
+                v = v[2:]
+            if not 1 <= len(v) <= 3 or not all(re.fullmatch(r"[0-9]+", x) for x in v):
+                sys.exit(f"__manifest__.py: no sé leer la versión {'.'.join(v)!r}")
+            print(".".join(str(int(x)) for x in v + ["0"] * (3 - len(v))))
+        run: |
+          set -euo pipefail
+          [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "::error::El commit tiene que ir entero (40 cifras)."; exit 1; }
+          case "$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$COMMIT" --jq .status)" in
+            behind|identical) ;;
+            *) echo "::error::El commit ${COMMIT:0:8} no está en main."; exit 1 ;;
+          esac
+          V="$SERIE.$(gh api "repos/$GITHUB_REPOSITORY/contents/__manifest__.py?ref=$COMMIT" -H 'Accept: application/vnd.github.raw' | python3 -c "$LEER" "$SERIE")"
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$V" -f sha="$COMMIT" >/dev/null; then
+            echo "::error::No he podido crear la etiqueta v$V. ¿Ya existe?"
+            exit 1
+          fi
+          echo "Etiqueta v$V en ${COMMIT:0:8}: va a producción." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  produccion:
+    name: produccion
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: maya-dev-dispatch
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # El commit, preguntado a GitHub: vale igual para una etiqueta anotada que para una ligera.
+      - name: La etiqueta es el número del manifiesto
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ETIQUETA: ${{ github.ref_name }}
+          SERIE: ${{ inputs.odoo_series }}
+          LEER: |
+            import ast, re, sys
+            serie, texto = sys.argv[1].split("."), sys.stdin.read()
+            v = str(ast.literal_eval(texto)["version"]).split(".")
+            if len(v) > 3 and v[:2] == serie:
+                v = v[2:]
+            if not 1 <= len(v) <= 3 or not all(re.fullmatch(r"[0-9]+", x) for x in v):
+                sys.exit(f"__manifest__.py: no sé leer la versión {'.'.join(v)!r}")
+            print(".".join(str(int(x)) for x in v + ["0"] * (3 - len(v))))
+        run: |
+          set -euo pipefail
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$ETIQUETA" --jq .sha)
+          V="$SERIE.$(gh api "repos/$GITHUB_REPOSITORY/contents/__manifest__.py?ref=$commit" -H 'Accept: application/vnd.github.raw' | python3 -c "$LEER" "$SERIE")"
+          if [ "$ETIQUETA" != "v$V" ]; then
+            echo "::error title=$ETIQUETA no va a producción::El manifiesto de ese commit dice $V. Borra la etiqueta (git push origin :refs/tags/$ETIQUETA) y pon v$V."
+            exit 1
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Token de la App maya-dev-dispatch
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.MAYA_DISPATCH_APP_ID }}
+          private-key: ${{ secrets.MAYA_DISPATCH_APP_KEY }}
+          owner: Maya-AQSS
+          repositories: IaC
+          permission-actions: write
+
+      - name: Pedir producción a IaC
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          FLUJO: prod-odoo.yml
+          MODULO: ${{ github.event.repository.name }}
+          V: ${{ steps.v.outputs.version }}
+          COMMIT: ${{ steps.v.outputs.commit }}
+          BIEN: "Aceptada: el servidor de producción la despliega en un minuto. Se sigue en el panel «Despliegues»."
+          MAL: "no va a producción"
+          PAUSA: "15"
+          VECES: "40"
+        run: |
+          set -euo pipefail
+          desde=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          gh workflow run "$FLUJO" -R Maya-AQSS/IaC --ref main -f modulo="$MODULO" -f version="$V" -f source_sha="$COMMIT" \
+            -f source_repo="$GITHUB_REPOSITORY" -f actor="$GITHUB_ACTOR"
+          echo "Pedido a IaC: $MODULO $V (${COMMIT:0:8})"
+          # Se espera a la respuesta para que se vea aquí, en el repo del módulo. Este registro es público: sin direcciones internas.
+          limpia() { sed -E 's#(oci://|https?://)?10(\.[0-9]+){3}(:[0-9]+)?#(registry)#g'; }
+          run=""; fin=""
+          for _ in $(seq "$VECES"); do
+            sleep "$PAUSA"
+            if [ -z "$run" ]; then
+              run=$(gh run list -R Maya-AQSS/IaC -w "$FLUJO" -e workflow_dispatch -L 20 --json databaseId,displayTitle,createdAt \
+                --jq "[.[] | select(.displayTitle == \"$MODULO $V\" and .createdAt >= \"$desde\")][0].databaseId // empty") || run=""
+              [ -n "$run" ] || continue
+            fi
+            fin=$(gh run view "$run" -R Maya-AQSS/IaC --json status,conclusion --jq 'select(.status == "completed").conclusion') || fin=""
+            [ -z "$fin" ] || break
+          done
+          case "$fin" in
+            success)
+              dice=$(gh run view "$run" -R Maya-AQSS/IaC --log 2>/dev/null | sed -nE 's/^[^\t]*\t[^\t]*\t[0-9TZ:.-]+ RESULTADO: //p' | tail -n1 | limpia) || dice=""
+              echo "${dice:-$BIEN}" | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            cancelled) echo "::warning::$MODULO $V: la sustituye una construcción más nueva, que ya la lleva." ;;
+            "") echo "::warning::IaC no ha terminado todavía: mira el panel «Despliegues»." ;;
+            *)
+              motivo=$(gh run view "$run" -R Maya-AQSS/IaC --log-failed 2>/dev/null | sed -n 's/.*##\[error\]//p' | grep -v '^Process completed' | head -n1 | limpia) || motivo=""
+              echo "::error title=$MODULO $V $MAL::${motivo:-El motivo está en su ejecución de $FLUJO, en IaC}"
+              exit 1 ;;
+          esac

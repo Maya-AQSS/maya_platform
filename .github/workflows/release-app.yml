@@ -1,0 +1,255 @@
+name: release-app
+# Workflow REUTILIZABLE: versiones de una app de Maya. A main se fusiona cuantas veces haga falta y cada fusión va a
+# desarrollo (build-and-publish.yml). La etiqueta vX.Y.Z se pone solo al ir a producción, y es la que despliega: no
+# construye nada, lleva las mismas imágenes que ya han funcionado en desarrollo (IaC: D68, D82 y D83).
+# Los módulos de Odoo usan release-odoo.yml.
+#
+# Uso desde cada app (.github/workflows/release.yml):
+#
+#   on:
+#     push:
+#       branches: [main]
+#       tags: ["v*.*.*"]
+#     pull_request:
+#       branches: [main]
+#       types: [opened, synchronize, reopened, edited]
+#     workflow_dispatch:
+#       inputs:
+#         version: { description: "Versión X.Y.Z, sin la v", required: true }
+#         commit: { description: "Commit de main que se publica (entero)", required: true }
+#   jobs:
+#     release:   # con este nombre: protect-main exigirá la comprobación «release / solo-desde-develop»
+#       uses: Maya-AQSS/maya_platform/.github/workflows/release-app.yml@<commit>
+#       permissions: { contents: read }
+#       with: { app: maya-<x>, version: "${{ inputs.version || '' }}", commit: "${{ inputs.commit || '' }}" }
+#       secrets: los cuatro de abajo, por nombre
+#
+# Trabajos, según lo que lo lance:
+#   solo-desde-develop  PR a main: falla si no sale de develop de este mismo repo (D68).
+#   volver-a-develop    Push a main: la devuelve a develop, para que la siguiente PR lleve solo lo nuevo.
+#   etiqueta            A mano (workflow_dispatch; lo usa el panel «Despliegues»): crea la etiqueta en un commit de main.
+#                       Por consola es lo mismo: git push origin vX.Y.Z.
+#   produccion          Etiqueta vX.Y.Z: pide a IaC que la lleve a producción y espera a saber si la acepta. Si no (el commit
+#                       no ha funcionado en desarrollo, el número ya está usado…), sale en rojo con el motivo.
+#
+# Secretos. Cada par solo existe en su environment del repo, y el llamador los pasa por nombre igualmente:
+#   MAYA_RELEASE_APP_ID / _KEY    environment maya-release (solo main): escribir en develop y crear etiquetas.
+#   MAYA_DISPATCH_APP_ID / _KEY   environment maya-dev-dispatch (main y etiquetas v*): lanzar workflows de IaC.
+# Al empujar la etiqueta una App y no GITHUB_TOKEN, sí lanza el trabajo `produccion`.
+
+on:
+  workflow_call:
+    inputs:
+      app:
+        description: "Nombre de la app en IaC (maya-audit, maya-dms…)."
+        required: true
+        type: string
+      version:
+        description: "Solo con workflow_dispatch: versión X.Y.Z, sin la v."
+        required: false
+        type: string
+        default: ""
+      commit:
+        description: "Solo con workflow_dispatch: commit de main que se publica, entero."
+        required: false
+        type: string
+        default: ""
+    secrets:
+      MAYA_RELEASE_APP_ID:
+        required: false
+      MAYA_RELEASE_APP_KEY:
+        required: false
+      MAYA_DISPATCH_APP_ID:
+        required: false
+      MAYA_DISPATCH_APP_KEY:
+        required: false
+
+jobs:
+  solo-desde-develop:
+    name: solo-desde-develop
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: La PR a main sale de develop de este repo (D68)
+        env:
+          RAMA: ${{ github.head_ref }}
+          ORIGEN: ${{ github.event.pull_request.head.repo.full_name }}
+          DESTINO: ${{ github.base_ref }}
+        run: |
+          if [ "$DESTINO" != main ]; then
+            echo "PR a «$DESTINO»: aquí no se exige nada."
+          elif [ "$RAMA" = develop ] && [ "$ORIGEN" = "$GITHUB_REPOSITORY" ]; then
+            echo "PR de develop a main: bien."
+          else
+            echo "::error title=Solo desde develop::A main solo se llega con una PR desde develop (D68). Esta sale de «$RAMA» ($ORIGEN): ábrela contra develop."
+            exit 1
+          fi
+
+  volver-a-develop:
+    name: volver-a-develop
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: maya-release
+    permissions: {}
+    concurrency:
+      group: volver-a-develop-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - name: Token de la App maya-release
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.MAYA_RELEASE_APP_ID }}
+          private-key: ${{ secrets.MAYA_RELEASE_APP_KEY }}
+          permission-contents: write
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ steps.token.outputs.token }}
+
+      - name: Identidad de la App en git
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          SLUG: ${{ steps.token.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+          id=$(gh api "users/${SLUG}%5Bbot%5D" --jq .id)
+          git config user.name "${SLUG}[bot]"
+          git config user.email "${id}+${SLUG}[bot]@users.noreply.github.com"
+
+      - name: Devolver main a develop
+        run: |
+          set -euo pipefail
+          for intento in 1 2 3; do
+            git fetch -q origin main develop
+            git checkout -q -B develop origin/develop
+            if git merge-base --is-ancestor origin/main HEAD; then
+              echo "develop ya tiene lo de main."
+              exit 0
+            fi
+            # Lo normal: main es un squash de develop. Si develop ha pasado por ese mismo contenido, no hay nada que traer:
+            # la fusión solo une las historias, y no choca aunque develop haya seguido cambiando las mismas líneas.
+            arboles=$(git log --format=%T "$(git merge-base HEAD origin/main)..HEAD")
+            como=()
+            if grep -qx "$(git rev-parse 'origin/main^{tree}')" <<<"$arboles"; then como=(-s ours); fi
+            if ! git merge -q --no-ff "${como[@]}" -m "chore(release): main de vuelta a develop" origin/main; then
+              chocan=$(git diff --name-only --diff-filter=U | tr '\n' ' ')
+              git merge --abort
+              echo "::error::main no vuelve sola a develop: chocan ${chocan:-(sin ficheros)}. Lo termina a mano un administrador del repo: git fetch origin && git switch develop && git pull && git merge origin/main, resuelve el choque, y git push."
+              exit 1
+            fi
+            if git push -q origin HEAD:refs/heads/develop; then
+              echo "main ($(git rev-parse --short origin/main)) devuelta a develop." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "develop ha cambiado mientras tanto; reintento ($intento de 3)."
+          done
+          echo "::error::No he podido empujar develop en 3 intentos: vuelve a lanzar este trabajo."
+          exit 1
+
+  etiqueta:
+    name: etiqueta
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: maya-release
+    permissions: {}
+    steps:
+      - name: Token de la App maya-release
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.MAYA_RELEASE_APP_ID }}
+          private-key: ${{ secrets.MAYA_RELEASE_APP_KEY }}
+          permission-contents: write
+
+      - name: Crear la etiqueta
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          V: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          [[ $V =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::«$V» no es una versión X.Y.Z."; exit 1; }
+          [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "::error::El commit tiene que ir entero (40 cifras)."; exit 1; }
+          donde=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$COMMIT" --jq .status)
+          case "$donde" in
+            behind|identical) ;;
+            *) echo "::error::El commit ${COMMIT:0:8} no está en main."; exit 1 ;;
+          esac
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$V" -f sha="$COMMIT" >/dev/null; then
+            echo "::error::No he podido crear la etiqueta v$V. Si ya existe, usa el número siguiente."
+            exit 1
+          fi
+          echo "Etiqueta v$V en ${COMMIT:0:8}: va a producción." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  produccion:
+    name: produccion
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: maya-dev-dispatch
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # El commit, preguntado a GitHub: vale igual para una etiqueta anotada que para una ligera.
+      - name: Versión y commit de la etiqueta
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ETIQUETA: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ $ETIQUETA =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::«$ETIQUETA» no es vX.Y.Z: no va a producción."; exit 1; }
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$ETIQUETA" --jq .sha)
+          echo "version=${ETIQUETA#v}" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Token de la App maya-dev-dispatch
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.MAYA_DISPATCH_APP_ID }}
+          private-key: ${{ secrets.MAYA_DISPATCH_APP_KEY }}
+          owner: Maya-AQSS
+          repositories: IaC
+          permission-actions: write
+
+      - name: Pedir producción a IaC
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          APP: ${{ inputs.app }}
+          V: ${{ steps.v.outputs.version }}
+          COMMIT: ${{ steps.v.outputs.commit }}
+          PAUSA: "10"
+        run: |
+          set -euo pipefail
+          desde=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          gh workflow run prod-deploy.yml -R Maya-AQSS/IaC --ref main -f app="$APP" -f version="$V" -f source_sha="$COMMIT" \
+            -f source_repo="$GITHUB_REPOSITORY" -f actor="$GITHUB_ACTOR"
+          echo "Pedido a IaC: $APP $V (${COMMIT:0:8})"
+          # Se espera a la respuesta para que un rechazo se vea aquí, donde se puso la etiqueta.
+          run=""; fin=""
+          for _ in $(seq 60); do
+            sleep "$PAUSA"
+            if [ -z "$run" ]; then
+              run=$(gh run list -R Maya-AQSS/IaC -w prod-deploy.yml -e workflow_dispatch -L 20 --json databaseId,displayTitle,createdAt \
+                --jq "[.[] | select(.displayTitle == \"$APP $V\" and .createdAt >= \"$desde\")][0].databaseId // empty") || run=""
+              [ -n "$run" ] || continue
+            fi
+            fin=$(gh run view "$run" -R Maya-AQSS/IaC --json status,conclusion --jq 'select(.status == "completed").conclusion') || fin=""
+            [ -z "$fin" ] || break
+          done
+          if [ "$fin" = success ]; then
+            echo "$APP $V aceptada: el servidor de producción la despliega en un minuto. Se sigue en el panel «Despliegues»." | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [ -z "$fin" ]; then
+            echo "::warning::IaC no ha contestado en 10 minutos: mira el panel «Despliegues»."
+          else
+            # Este registro puede ser público: el motivo, sin direcciones internas.
+            motivo=$(gh run view "$run" -R Maya-AQSS/IaC --log-failed 2>/dev/null | sed -n 's/.*##\[error\]//p' | grep -v '^Process completed' | head -n1 \
+              | sed -E 's#(oci://|https?://)?[0-9]+(\.[0-9]+){3}(:[0-9]+)?#(registry)#g') || motivo=""
+            echo "::error title=v$V no va a producción::${motivo:-IaC la ha rechazado; el motivo está en su ejecución de prod-deploy.yml}"
+            exit 1
+          fi
