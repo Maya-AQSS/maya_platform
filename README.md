@@ -42,7 +42,8 @@ Además de los paquetes, este repo fija el **runtime de producción** de todas l
 | `docker/web-base` | `maya/web-base:1.29`: nginx sin privilegios para las SPAs, con `/config.js` en ejecución |
 | `.github/workflows/build-base-images.yml` | publica en GHCR las imágenes base y el chart `maya-common` (al cambiar `docker/**` o `charts/maya-common/**` y una vez al mes) |
 | `.github/workflows/build-app.yml` | workflow reutilizable que cada app invoca: construye y publica en GHCR sus 4 imágenes (+ frontend `-dev`) y su chart, y pide a IaC el despliegue en el K3s de desarrollo |
-| `.github/workflows/release-repo.yml` | workflow reutilizable que cada app y cada módulo de Odoo invoca en cada llegada a `main`: calcula la versión con los Conventional Commits, crea la etiqueta `vX.Y.Z` (en los módulos, `v19.0.X.Y.Z`, con la misma versión en el manifiesto) con la GitHub App `maya-release` y devuelve `main` a `develop`; en las PR a `main`, comprueba que salen de `develop` |
+| `.github/workflows/release-repo.yml` | workflow reutilizable que cada módulo de Odoo invoca en cada llegada a `main`: calcula la versión con los Conventional Commits, crea la etiqueta `v19.0.X.Y.Z` (con la misma versión en el manifiesto) con la GitHub App `maya-release` y devuelve `main` a `develop`; en las PR a `main`, comprueba que salen de `develop` |
+| `.github/workflows/release-app.yml` | workflow reutilizable de las apps: la etiqueta `vX.Y.Z` pide a IaC que lleve a producción lo que ya ha funcionado en desarrollo (no construye); cada push a `main` la devuelve a `develop`; en las PR a `main`, comprueba que salen de `develop`; a mano, crea la etiqueta |
 
 El contrato (usuario, puertos, rutas escribibles, roles, variables) está en
 [`docker/README.md`](docker/README.md).
