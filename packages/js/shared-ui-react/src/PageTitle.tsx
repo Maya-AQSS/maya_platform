@@ -41,7 +41,8 @@ export function PageTitle({
       className={`w-full mb-5 pb-4 border-b border-ui-border dark:border-ui-dark-border ${className}`.trim()}
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 min-h-[2.25rem]">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+        {/* Si al título le quedan menos de 14rem, las acciones bajan de línea. */}
+        <div className="flex min-w-0 flex-[1_1_14rem] items-center gap-2">
           {onBack ? <BackButton onClick={onBack} label={backLabel} className="-ml-2 shrink-0" /> : null}
           <div className="min-w-0">
             <h1 className="m-0 font-display text-2xl font-[650] leading-tight text-text-primary dark:text-text-dark-primary break-words">
