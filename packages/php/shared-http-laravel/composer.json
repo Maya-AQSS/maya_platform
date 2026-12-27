@@ -8,55 +8,9 @@
         "issues": "https://github.com/Maya-AQSS/maya_platform/issues",
         "source": "https://github.com/Maya-AQSS/shared-http-laravel"
     },
-    "repositories": [
-        {
-            "type": "package",
-            "package": {
-                "name": "illuminate/foundation",
-                "version": "13.0.0",
-                "type": "metapackage"
-            }
-        },
-        {
-            "type": "package",
-            "package": {
-                "name": "illuminate/http",
-                "version": "13.0.0",
-                "type": "metapackage"
-            }
-        },
-        {
-            "type": "package",
-            "package": {
-                "name": "illuminate/routing",
-                "version": "13.0.0",
-                "type": "metapackage"
-            }
-        },
-        {
-            "type": "package",
-            "package": {
-                "name": "illuminate/support",
-                "version": "13.0.0",
-                "type": "metapackage"
-            }
-        },
-        {
-            "type": "package",
-            "package": {
-                "name": "illuminate/contracts",
-                "version": "13.0.0",
-                "type": "metapackage"
-            }
-        }
-    ],
     "require": {
         "php": "^8.4",
-        "illuminate/foundation": "^13.0",
-        "illuminate/http": "^13.0",
-        "illuminate/routing": "^13.0",
-        "illuminate/support": "^13.0",
-        "illuminate/contracts": "^13.0"
+        "laravel/framework": "^13.0"
     },
     "require-dev": {
         "pestphp/pest": "^4.4",

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "5cc6c2e59bc2124a9accdb1ca90b46da",
+    "content-hash": "d24634ce7eb9508749fddeabfc2159bf",
     "packages": [
         {
             "name": "brick/math",
@@ -1074,11 +1074,6 @@
             ],
             "time": "2026-08-24T17:13:02+00:00",
             "published-time": "2026-08-24T17:13:22+00:00"
-        },
-        {
-            "name": "illuminate/foundation",
-            "version": "13.0.0",
-            "type": "metapackage"
         },
         {
             "name": "laravel/framework",
