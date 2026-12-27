@@ -332,3 +332,14 @@ it('reuses cached user profile on second request without re-parsing JWT', functi
     // JWKS was only fetched once (cache hit on second call too)
     Http::assertSentCount(1);
 });
+
+it('deposits the same profile when it is read back from the cache', function () {
+    $token = loadToken('jwt-valid');
+    $first = makeRequest($token);
+    $second = makeRequest($token);
+
+    jwtMiddleware()->handle($first, fn ($r) => response()->json(['ok']));
+    jwtMiddleware()->handle($second, fn ($r) => response()->json(['ok']));
+
+    expect($second->attributes->get('jwt_user'))->toBe($first->attributes->get('jwt_user'));
+});

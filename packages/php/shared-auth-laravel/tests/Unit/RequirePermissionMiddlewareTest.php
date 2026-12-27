@@ -73,3 +73,20 @@ it('passes through when the user has the permission', function () {
     expect($called)->toBeTrue();
     expect($response->getStatusCode())->toBe(200);
 });
+
+// ─── Cached result ───────────────────────────────────────────────────────────
+
+it('answers the same from the cache without querying again', function (bool $granted, int $status) {
+    DB::shouldReceive('table->where->where->exists')->once()->andReturn($granted);
+
+    $statuses = array_map(fn () => permMiddleware()->handle(
+        permRequest(['id' => 'user-1']),
+        fn ($r) => response()->json(['ok' => true]),
+        'alerts.manage',
+    )->getStatusCode(), [1, 2]);
+
+    expect($statuses)->toBe([$status, $status]);
+})->with([
+    'granted' => [true, 200],
+    'denied' => [false, 403],
+]);
