@@ -15,7 +15,8 @@
     },
     "require-dev": {
         "pestphp/pest": "^4.4",
-        "orchestra/testbench": "^11.0"
+        "orchestra/testbench": "^11.0",
+        "phpoffice/phpword": "^1.4"
     },
     "suggest": {
         "phpoffice/phpword": "Required for DocxExporter (HTML to .docx export)."

@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Maya\Editor\Support;
 
+use PhpOffice\PhpWord\Element\AbstractContainer;
+use PhpOffice\PhpWord\Element\Table;
 use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\PhpWord;
+use PhpOffice\PhpWord\Settings;
 use PhpOffice\PhpWord\Shared\Html;
 use RuntimeException;
 
@@ -13,8 +16,8 @@ use RuntimeException;
  * HTML → .docx export via phpoffice/phpword.
  *
  * Security:
- *   - Disables external entity loading via `libxml_disable_entity_loader()` (PHP <8.1)
- *     or sets LIBXML_NONET option (PHP 8+) to prevent XXE attacks.
+ *   - XXE: PHP 8 (libxml ≥ 2.9) no carga entidades externas salvo que se pida
+ *     con LIBXML_NOENT, y PhpWord no lo pide.
  *   - Caller is responsible for the HTML having already been sanitised
  *     (typically by `TiptapHtmlRenderer` + DOMPurify).
  *
@@ -35,13 +38,10 @@ final class DocxExporter
             );
         }
 
-        // Disable external entity loading to prevent XXE attacks.
-        // For PHP <8.1, use libxml_disable_entity_loader(); for PHP 8+, this is deprecated
-        // but we still set it as a fallback. PhpWord will use LIBXML_NONET internally.
-        if (function_exists('libxml_disable_entity_loader')) {
-            libxml_disable_entity_loader(true);
-        }
         $prevLoaderState = libxml_use_internal_errors(true);
+        // Sin escape, un `&` o un `<` en el texto genera un document.xml mal formado.
+        $prevEscaping = Settings::isOutputEscapingEnabled();
+        Settings::setOutputEscapingEnabled(true);
 
         try {
             $word = new PhpWord();
@@ -50,6 +50,7 @@ final class DocxExporter
             // PhpWord parses a subset of HTML; CSS is ignored, but inline
             // tags (strong, em, table, ul/ol/li, img, a) are honoured.
             Html::addHtml($section, $html, false, false);
+            self::allowCellWrap($section);
 
             $writer = IOFactory::createWriter($word, 'Word2007');
             $tmp = tempnam(sys_get_temp_dir(), 'maya-docx-');
@@ -67,8 +68,29 @@ final class DocxExporter
                 @unlink($tmp);
             }
         } finally {
+            Settings::setOutputEscapingEnabled($prevEscaping);
             libxml_clear_errors();
             libxml_use_internal_errors($prevLoaderState);
+        }
+    }
+
+    /**
+     * PhpWord 1.4 marca `noWrap` en todas las celdas: el texto largo no salta de
+     * línea y la tabla se sale de la página.
+     */
+    private static function allowCellWrap(AbstractContainer $container): void
+    {
+        foreach ($container->getElements() as $element) {
+            if ($element instanceof Table) {
+                foreach ($element->getRows() as $row) {
+                    foreach ($row->getCells() as $cell) {
+                        $cell->getStyle()->setNoWrap(false);
+                        self::allowCellWrap($cell);
+                    }
+                }
+            } elseif ($element instanceof AbstractContainer) {
+                self::allowCellWrap($element);
+            }
         }
     }
 }
