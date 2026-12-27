@@ -316,7 +316,7 @@ export function DatePicker({
           role="dialog"
           aria-label={calendarLabel}
           className={[
-            'absolute z-50 mt-1 w-[300px] rounded-xl border shadow-lg',
+            'absolute z-50 mt-1 w-[300px] rounded-lg border shadow-dropdown',
             'border-ui-border dark:border-ui-dark-border',
             'bg-ui-card dark:bg-ui-dark-card',
             'overflow-hidden select-none',

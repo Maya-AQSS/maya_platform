@@ -100,12 +100,12 @@ export function ColumnVisibilityMenu<T>({
           'inline-flex items-center gap-2 h-9 px-3 rounded-md border text-sm font-medium transition-colors',
           'bg-ui-card dark:bg-ui-dark-card text-text-primary dark:text-text-dark-primary',
           open
-            ? 'border-odoo-teal/60 dark:border-odoo-dark-teal/60 bg-odoo-teal/8 dark:bg-odoo-dark-teal/15'
-            : 'border-odoo-teal/30 dark:border-odoo-dark-teal/40 hover:bg-odoo-teal/8 dark:hover:bg-odoo-dark-teal/15 hover:border-odoo-teal/55 dark:hover:border-odoo-dark-teal/60',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-odoo-teal/35',
+            ? 'border-odoo-purple/50 bg-odoo-purple/8'
+            : 'border-ui-border dark:border-ui-dark-border hover:bg-ui-body dark:hover:bg-ui-dark-bg',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-odoo-purple/35',
         ].join(' ')}
       >
-        <span className="text-odoo-teal dark:text-odoo-dark-teal">
+        <span className="text-text-secondary dark:text-text-dark-secondary">
           <ColumnsIcon />
         </span>
         <span>{label}</span>

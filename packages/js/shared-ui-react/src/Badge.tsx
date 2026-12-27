@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-export type BadgeVariant = 'default' | 'success' | 'danger' | 'warning' | 'info'
+export type BadgeVariant = 'default' | 'success' | 'danger' | 'warning' | 'info' | 'neutral'
 export type BadgeSize = 'sm' | 'md'
 
 type Props = {
@@ -13,12 +13,12 @@ type Props = {
 }
 
 const variantClass: Record<BadgeVariant, string> = {
-  default:
-    'bg-odoo-purple/10 dark:bg-odoo-dark-purple/20 text-odoo-purple dark:text-odoo-dark-purple border-odoo-purple/30 dark:border-odoo-dark-purple/40',
-  success: 'bg-success-light text-success-dark border-success/30',
-  danger: 'bg-danger-light text-danger-dark border-danger/30',
-  warning: 'bg-warning-light text-warning-dark border-warning/30',
-  info: 'bg-info-light text-info-dark border-info/30',
+  default: 'maya-pill--primary',
+  success: 'maya-pill--success',
+  danger: 'maya-pill--danger',
+  warning: 'maya-pill--warning',
+  info: 'maya-pill--info',
+  neutral: 'maya-pill--neutral',
 }
 
 const sizeClass: Record<BadgeSize, string> = {
@@ -35,7 +35,7 @@ export function Badge({
 }: Props) {
   return (
     <span
-      className={`inline-block border rounded-full font-semibold ${sizeClass[size]} ${variantClass[variant]} ${className}`}
+      className={`maya-pill ${sizeClass[size]} ${variantClass[variant]} ${className}`}
     >
       {label ?? children}
     </span>

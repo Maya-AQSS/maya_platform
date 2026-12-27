@@ -56,7 +56,7 @@ export function SearchInput({
         placeholder={resolvedPlaceholder}
         aria-label={ariaLabel ?? resolvedLabel}
         disabled={disabled}
-        className="w-full rounded-lg border border-ui-border bg-ui-card px-3 py-2 text-sm shadow-sm dark:border-ui-dark-border dark:bg-ui-dark-card dark:text-text-dark-primary focus:border-odoo-purple focus:outline-none focus:ring-2 focus:ring-odoo-purple/20 disabled:cursor-not-allowed disabled:opacity-60"
+        className="w-full min-h-9 rounded-md border border-ui-border bg-ui-card px-3 py-1.5 text-sm transition-colors placeholder:text-text-muted dark:placeholder:text-text-dark-muted dark:border-ui-dark-border dark:bg-ui-dark-card dark:text-text-dark-primary focus:border-odoo-purple focus:outline-none focus:ring-2 focus:ring-odoo-purple/20 disabled:cursor-not-allowed disabled:opacity-60"
       />
     </div>
   )

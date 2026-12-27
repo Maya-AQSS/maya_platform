@@ -1,88 +1,77 @@
-/* NOTA: cada app importa `tailwindcss` y las fuentes desde su propio
-   `src/shared/styles/index.css` antes de incluir este archivo. No
-   re-importar aquí o Vite no sabrá resolver `tailwindcss` desde
-   `/maya_infra/configs/styles/`. */
+/* Tokens y utilidades de estilo de las apps Maya. Cada app importa `tailwindcss`
+   en su `src/index.css` antes que este archivo, y declara allí los `@source` de
+   los paquetes compartidos que usa.
 
-/* ─── Asegurar escaneo de paquetes compartidos ──────────── */
-/* Rutas relativas a este archivo (`/maya_infra/configs/styles/index.css`).
-   Los paquetes shared viven en `/maya_infra/packages/` tanto en Docker como
-   en local (montados como volume). */
-@source "../../packages/maya-shared-layout-react/src/**/*.{tsx,ts}";
-@source "../../packages/maya-shared-sidebar-react/src/**/*.{tsx,ts}";
-@source "../../packages/maya-shared-ui-react/src/**/*.{tsx,ts}";
-@source "../../packages/maya-shared-dashboard-react/src/**/*.{tsx,ts}";
+   La estética sigue al portal de administración (ad-admin-portal): superficies
+   lisas, azul institucional #002FA7, tipografía del sistema y base de 16px.
+   Los nombres `odoo-*` son históricos: `odoo-purple` es el color primario y
+   `odoo-teal` el acento. Se conservan para no obligar a cambiar las apps. */
 
 /* ─── Dark mode basado en clase .dark ─────────────────────  */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* ─── Tokens del ecosistema Maya / Odoo 19 ─────────────── */
+/* ─── Tokens del ecosistema Maya ───────────────────────── */
 @theme {
-  /* Paleta Odoo — Light */
-  --color-odoo-purple:       #714B67;
-  --color-odoo-purple-d:     #5A3A52;
-  --color-odoo-purple-l:     #9B7B93;
-  --color-odoo-teal:         #017E84;
-  --color-odoo-teal-d:       #015F65;
+  /* Primario y acento — Light */
+  --color-odoo-purple:       #002FA7;
+  --color-odoo-purple-d:     #00227B;
+  --color-odoo-purple-l:     #3B82F6;
+  --color-odoo-teal:         #1D4ED8;
+  --color-odoo-teal-d:       #1E40AF;
 
-  /* Paleta Odoo — Dark */
-  --color-odoo-dark-purple:   #9B7B93;
-  --color-odoo-dark-purple-d: #714B67;
-  --color-odoo-dark-purple-l: #5A3A52;
-  --color-odoo-dark-teal:     #20A8AE;
-  --color-odoo-dark-teal-d:   #017E84;
+  /* Primario y acento — Dark (texto y bordes; los rellenos usan `-d`) */
+  --color-odoo-dark-purple:   #60A5FA;
+  --color-odoo-dark-purple-d: #2563EB;
+  --color-odoo-dark-purple-l: #93C5FD;
+  --color-odoo-dark-teal:     #60A5FA;
+  --color-odoo-dark-teal-d:   #2563EB;
 
   /* Grises de interfaz — Light */
-  --color-ui-sidebar:         #2C2C2C;
-  --color-ui-sidebar-hover:   #3D3D3D;
-  --color-ui-sidebar-active:  #714B67;
+  --color-ui-sidebar:         #FFFFFF;
+  --color-ui-sidebar-hover:   #EEF2FF;
+  --color-ui-sidebar-active:  #002FA7;
+  --color-ui-thead:           #F1F5F9;
+  --color-ui-dark-thead:      #1B2438;
   --color-ui-topbar:          #FFFFFF;
-  --color-ui-body:            #F4F5F7;
+  --color-ui-body:            #F4F6FB;
   --color-ui-card:            #FFFFFF;
-  --color-ui-border:          #D0D0D0;
-  --color-ui-border-l:        #E9ECEF;
+  --color-ui-border:          #E2E8F0;
+  --color-ui-border-l:        #E2E8F0;
 
   /* Grises de interfaz — Dark */
-  --color-ui-dark-bg:         #1A1A1A;
-  --color-ui-dark-card:       #2C2C2C;
-  --color-ui-dark-topbar:     #212121;
-  --color-ui-dark-border:     #404040;
-  --color-ui-dark-border-l:   #343434;
+  --color-ui-dark-bg:         #0B1120;
+  --color-ui-dark-card:       #141B2D;
+  --color-ui-dark-topbar:     #0D0F14;
+  --color-ui-dark-border:     #2A344A;
+  --color-ui-dark-border-l:   #232D42;
 
-  /* Texto — Light
-     Tokens calibrados para WCAG AA (ratio ≥4.5:1) sobre superficies card
-     y card-glass. El antiguo `muted` (#ADB5BD) daba 1.7:1 sobre glass blanco
-     y era prácticamente ilegible — corregido a #5C636A (5.4:1).
-     `secondary` subido a gray-700 para márgen extra sobre los nuevos fondos
-     translúcidos. */
-  --color-text-primary:       #212529;
-  --color-text-secondary:     #495057;
-  --color-text-muted:         #5C636A;
+  /* Texto — Light. Todos ≥4.5:1 sobre tarjeta, fondo y cabecera de tabla. */
+  --color-text-primary:       #0F172A;
+  --color-text-secondary:     #475569;
+  --color-text-muted:         #5B6B82;
   --color-text-inverse:       #FFFFFF;
-  --color-text-link:          #714B67;
+  --color-text-link:          #002FA7;
 
-  /* Texto — Dark
-     Calibrado para fondo card-glass dark (rgba 44,44,44,0.66 sobre #1A1A1A).
-     El antiguo `dark-muted` (#6C757D) daba 3.1:1 — corregido a #8B95A0 (4.7:1).
-     `dark-link` subido a un tono purple más claro para asegurar 6:1. */
-  --color-text-dark-primary:   #E9ECEF;
-  --color-text-dark-secondary: #ADB5BD;
-  --color-text-dark-muted:     #8B95A0;
-  --color-text-dark-inverse:   #212529;
-  --color-text-dark-link:      #B89AAF;
+  /* Texto — Dark. Todos ≥4.5:1 sobre `ui-dark-card` y `ui-dark-bg`. */
+  --color-text-dark-primary:   #F1F5F9;
+  --color-text-dark-secondary: #A3B1C6;
+  --color-text-dark-muted:     #94A3B8;
+  --color-text-dark-inverse:   #0F172A;
+  --color-text-dark-link:      #60A5FA;
 
   /* Estados semánticos */
-  --color-success:       #28A745;
-  --color-success-light: #D4EDDA;
-  --color-success-dark:  #155724;
-  --color-info:          #17A2B8;
-  --color-info-light:    #D1ECF1;
-  --color-info-dark:     #0C5460;
-  --color-warning:       #FFC107;
-  --color-warning-light: #FFF3CD;
-  --color-warning-dark:  #856404;
-  --color-danger:        #DC3545;
-  --color-danger-light:  #F8D7DA;
-  --color-danger-dark:   #721C24;
+  --color-success:       #047857;
+  --color-success-light: #ECFDF5;
+  --color-success-dark:  #065F46;
+  --color-info:          #0369A1;
+  --color-info-light:    #F0F9FF;
+  --color-info-dark:     #075985;
+  --color-warning:       #F59E0B;
+  --color-warning-light: #FFFBEB;
+  --color-warning-dark:  #92400E;
+  --color-danger:        #DC2626;
+  --color-danger-light:  #FEF2F2;
+  --color-danger-dark:   #991B1B;
 
   /* Categóricos (badges decorativos para visibilidad/categorías).
      Cada categoría tiene un par fondo+texto con suficiente contraste AA.
@@ -111,44 +100,48 @@
   --color-cat-dark-team:          #134E4A4D;
   --color-cat-dark-team-fg:       #5EEAD4;
 
-  /* Tipografía
-     - sans (cuerpo): Lato — humanista, óptima para tablas y forms
-     - display (titulares): Manrope — geometric sans con personalidad */
-  --font-sans:    'Lato', 'Inter', ui-sans-serif, system-ui, sans-serif;
-  --font-display: 'Manrope', 'Lato', ui-sans-serif, system-ui, sans-serif;
+  /* Tipografía del sistema, como el portal. La CSP de producción
+     (`font-src 'self' data:`) bloquea las fuentes de terceros. */
+  --font-sans:    system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: var(--font-sans);
 
-  /* Escala de fuente canónica (base 13px — Odoo).
-     Toda la app debe usar las clases `text-2xs/xs/sm/base/md/lg/xl/2xl/3xl`.
-     `text-2xs` (11px) reservado para micro-labels en badges, fechas absolutas,
-     contadores y descripciones secundarias compactas. No usar valores en
-     pixeles directos en componentes (`text-[Npx]`). */
+  /* Escala canónica (html 16px). Usar siempre `text-*`; no poner píxeles
+     directos en componentes (`text-[Npx]`). `text-2xs` es el mínimo. */
   --text-2xs:  11px;
   --text-xs:   12px;
-  --text-sm:   13px;
-  --text-base: 14px;
+  --text-sm:   13.5px;
+  --text-base: 14.4px;
   --text-md:   16px;
-  --text-lg:   18px;
-  --text-xl:   20px;
-  --text-2xl:  22px;
-  --text-3xl:  24px;
+  --text-lg:   17px;
+  --text-xl:   19px;
+  --text-2xl:  21.6px;
+  --text-3xl:  24.8px;
+  --text-4xl:  28px;
+  --text-5xl:  32px;
+  --text-6xl:  36px;
 
   /* Bordes */
-  --radius-sm:   3px;
+  --radius-sm:   4px;
   --radius:      4px;
-  --radius-md:   6px;
+  --radius-md:   8px;
   --radius-lg:   8px;
   --radius-xl:   12px;
-  --radius-2xl:  16px;
-  --radius-3xl:  24px;
+  --radius-2xl:  14px;
+  --radius-3xl:  18px;
   --radius-full: 9999px;
 
-  /* Sombras */
-  --shadow-card:     0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.06);
-  --shadow-card-md:  0 4px 6px rgba(0,0,0,0.07), 0 2px 4px rgba(0,0,0,0.06);
-  --shadow-card-glass: 0 24px 48px -16px rgba(15,23,42,0.18), 0 8px 16px -8px rgba(113,75,103,0.18);
-  --shadow-topbar:   0 1px 4px rgba(0,0,0,0.1);
-  --shadow-dropdown: 0 4px 16px rgba(0,0,0,0.12);
-  --shadow-input:    0 0 0 3px rgba(113,75,103,0.15);
+  /* Sombras: reposo (`card`), al pasar el ratón (`card-md`) y flotantes */
+  --shadow-card:       0 1px 3px rgba(15,23,42,0.05), 0 1px 2px rgba(15,23,42,0.03);
+  --shadow-card-md:    0 10px 24px -8px rgba(15,23,42,0.09), 0 2px 6px rgba(15,23,42,0.04);
+  --shadow-card-glass: var(--shadow-card);
+  --shadow-topbar:     0 1px 3px rgba(15,23,42,0.04);
+  --shadow-dropdown:   0 10px 30px -8px rgba(15,23,42,0.18), 0 2px 6px rgba(15,23,42,0.06);
+  --shadow-input:      0 0 0 2px rgba(0,47,167,0.18);
+
+  /* Movimiento: una sola curva para toda la interfaz */
+  --ease-out:                  cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast:             120ms;
+  --default-transition-timing-function: var(--ease-out);
 
   /* Espaciado custom */
   --spacing-13: 3.25rem;
@@ -174,18 +167,20 @@
     height: 100%;
   }
   html {
-    font-size: 13px;
+    font-size: 16px;
     -webkit-font-smoothing: antialiased;
   }
   body {
     @apply bg-ui-body text-text-primary font-sans dark:bg-ui-dark-bg dark:text-text-dark-primary;
   }
 
-  /* Titulares: par tipográfico (Manrope display + Lato body).
-     Tracking apretado y pesos altos para presencia visual. */
   h1, h2, h3 {
     font-family: var(--font-display);
-    letter-spacing: -0.015em;
+    letter-spacing: -0.022em;
+  }
+  /* Cifras alineadas en columnas. */
+  table {
+    font-variant-numeric: tabular-nums lining-nums;
   }
 }
 
@@ -200,29 +195,69 @@
 }
 
 /* ─── Tipografía base global ─────────────────────────────── */
-/* El body adopta `text-sm` (13px). Tailwind genera las utilidades
+/* El body adopta `text-base` (14.4px). Tailwind genera las utilidades
    `.text-xs/.text-sm/.text-base/.text-md/.text-lg/.text-xl/.text-2xl/.text-3xl`
    automáticamente desde los tokens `--text-*` definidos en `@theme`. */
 body {
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   line-height: 1.5;
 }
 
+/* Altura de la barra superior. La consumen AppLayout, los paneles laterales y
+   cualquier elemento `sticky` o a pantalla completa de las apps. */
+:root {
+  --topbar-h: 3rem;
+}
+
+/* ─── Modo oscuro: tokens que cambian solos ──────────────── */
+/* Texto, bordes y tintes (`text-odoo-purple`, `bg-success/10`…) pasan a su tono
+   claro sin que el componente tenga que declarar la variante `dark:`. */
+.dark {
+  color-scheme: dark;
+  --color-odoo-purple:   #60A5FA;
+  --color-odoo-purple-d: #1D4ED8;
+  --color-odoo-purple-l: #93C5FD;
+  --color-odoo-teal:     #60A5FA;
+  --color-odoo-teal-d:   #1D4ED8;
+  --color-text-link:     #60A5FA;
+  --color-success:       #6EE7B7;
+  --color-info:          #7DD3FC;
+  --color-warning:       #FCD34D;
+  --color-danger:        #FCA5A5;
+  --shadow-card:         0 2px 8px rgba(0,0,0,0.36);
+  --shadow-card-md:      0 10px 24px -8px rgba(0,0,0,0.5);
+  --shadow-dropdown:     0 10px 30px -8px rgba(0,0,0,0.6);
+}
+/* Los rellenos sólidos llevan texto blanco: necesitan el tono oscuro (≥4.5:1). */
+.dark :is(.bg-odoo-purple, .bg-odoo-dark-purple, .dark\:bg-odoo-dark-purple,
+  .bg-odoo-teal, .bg-odoo-dark-teal, .dark\:bg-odoo-dark-teal) {
+  background-color: #2563EB;
+}
+.dark :is(.hover\:bg-odoo-purple\/90, .hover\:bg-odoo-purple-d, .hover\:bg-odoo-teal-d,
+  .dark\:hover\:bg-odoo-dark-purple-d):hover {
+  background-color: #1D4ED8;
+}
+.dark :is(.bg-success, .dark\:bg-success) { background-color: #047857; }
+.dark :is(.bg-info, .dark\:bg-info)       { background-color: #0369A1; }
+.dark :is(.bg-danger, .dark\:bg-danger)   { background-color: #DC2626; }
+.dark :is(.bg-warning, .dark\:bg-warning) { background-color: #F59E0B; }
+.dark .hover\:bg-danger\/90:hover         { background-color: #B91C1C; }
+
 /* ─── Animaciones canónicas ──────────────────────────────── */
 @layer utilities {
-  .animate-slide-up      { animation: slide-up      0.25s ease-out both; }
-  .animate-slide-up-full { animation: slide-up-full 0.3s  ease-out both; }
-  .animate-fade-in       { animation: fade-in       0.18s ease-out both; }
-  .animate-fade-in-up    { animation: fade-in-up    0.18s ease-out both; }
-  .animate-slide-in-right{ animation: slide-in-right 0.18s ease-out both; }
-  .animate-slide-in-left { animation: slide-in-left  0.18s ease-out both; }
+  .animate-slide-up      { animation: slide-up      0.22s var(--ease-out) both; }
+  .animate-slide-up-full { animation: slide-up-full 0.22s var(--ease-out) both; }
+  .animate-fade-in       { animation: fade-in       0.18s var(--ease-out) both; }
+  .animate-fade-in-up    { animation: fade-in-up    0.18s var(--ease-out) both; }
+  .animate-slide-in-right{ animation: slide-in-right 0.18s var(--ease-out) both; }
+  .animate-slide-in-left { animation: slide-in-left  0.18s var(--ease-out) both; }
 
   /* Composición estilo tailwindcss-animate: `animate-in <fade-in|slide-in-*|zoom-in-*>`.
      Aplicar `animate-in` junto con uno o varios modificadores; el último activa la
      animación. Usado por ConfirmDialog (zoom-in-95) y wizards de DMS (slide-in-from-top-1). */
   .animate-in {
     animation-duration: 200ms;
-    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+    animation-timing-function: var(--ease-out);
     animation-fill-mode: forwards;
   }
   .animate-in.fade-in,             .animate-in .fade-in             { animation-name: fade-in; }
@@ -237,183 +272,96 @@ body {
   .slide-in-from-top-2 { animation-name: slide-in-from-top-2; }
 }
 
-/* ─── Maya/Tulsar — Gradientes y glass (rediseño 2026) ───── */
+/* ─── Superficies ────────────────────────────────────────── */
+/* Los nombres `gradient`, `glass`, `tinted` y `glow` vienen del diseño anterior.
+   Ahora son superficies lisas; se conservan porque las apps los usan. */
 @layer utilities {
-  /* Texto con gradiente diagonal — para números/headlines protagonistas */
-  .text-gradient-primary {
-    background-image: linear-gradient(135deg, #714B67 0%, #5A3A52 55%, #017E84 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-  .dark .text-gradient-primary {
-    background-image: linear-gradient(135deg, #C9A8C0 0%, #9B7B93 50%, #20A8AE 100%);
-  }
+  .text-gradient-primary,
+  .text-gradient-info,
+  .text-gradient-accent { color: var(--color-text-primary); }
+  .dark .text-gradient-primary,
+  .dark .text-gradient-info,
+  .dark .text-gradient-accent { color: var(--color-text-dark-primary); }
+  .text-gradient-danger { color: var(--color-danger); }
 
-  /* Gradientes semánticos para números de KPI (estados positivos/neutros/críticos).
-     Estandariza widgets de dashboard que antes usaban `bg-gradient-to-br` inline. */
-  .text-gradient-info {
-    background-image: linear-gradient(135deg, #17A2B8 0%, #28A745 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-  .dark .text-gradient-info {
-    background-image: linear-gradient(135deg, #5EEAD4 0%, #A7F3D0 100%);
-  }
+  .bg-gradient-primary { background-color: #002FA7; }
+  .dark .bg-gradient-primary { background-color: #2563EB; }
+  .bg-gradient-primary-hover:hover { background-color: #00227B; }
+  .dark .bg-gradient-primary-hover:hover { background-color: #1D4ED8; }
 
-  .text-gradient-danger {
-    background-image: linear-gradient(135deg, #DC3545 0%, #856404 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-  .dark .text-gradient-danger {
-    background-image: linear-gradient(135deg, #FCA5A5 0%, #FCD34D 100%);
-  }
+  .bg-card-glass,
+  .bg-card-tinted { background-color: var(--color-ui-card); }
+  .dark .bg-card-glass,
+  .dark .bg-card-tinted { background-color: var(--color-ui-dark-card); }
 
-  .text-gradient-accent {
-    background-image: linear-gradient(135deg, #714B67 0%, #17A2B8 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-  .dark .text-gradient-accent {
-    background-image: linear-gradient(135deg, #9B7B93 0%, #5EEAD4 100%);
-  }
+  /* Realce suave (azul muy claro) */
+  .bg-card-tinted-accent { background-color: #EEF2FF; }
+  .dark .bg-card-tinted-accent { background-color: rgba(59,130,246,0.14); }
 
-  /* Fondo gradiente para CTAs primary y píldoras activas */
-  .bg-gradient-primary {
-    background-image: linear-gradient(135deg, #714B67 0%, #5A3A52 100%);
-  }
-  .dark .bg-gradient-primary {
-    background-image: linear-gradient(135deg, #9B7B93 0%, #714B67 100%);
-  }
-  .bg-gradient-primary-hover:hover {
-    background-image: linear-gradient(135deg, #5A3A52 0%, #3F2A39 100%);
-  }
-  .dark .bg-gradient-primary-hover:hover {
-    background-image: linear-gradient(135deg, #714B67 0%, #5A3A52 100%);
-  }
+  .bg-app-gradient { background-color: var(--color-ui-body); }
+  .dark .bg-app-gradient { background-color: var(--color-ui-dark-bg); }
 
-  /* Cards glass (semi-transparente con blur) */
-  .bg-card-glass {
-    background-color: rgba(255,255,255,0.72);
-    backdrop-filter: blur(14px) saturate(160%);
-    -webkit-backdrop-filter: blur(14px) saturate(160%);
-  }
-  .dark .bg-card-glass {
-    background-color: rgba(44,44,44,0.66);
-    backdrop-filter: blur(14px) saturate(140%);
-    -webkit-backdrop-filter: blur(14px) saturate(140%);
-  }
+  .bg-sidebar-gradient { background-color: var(--color-ui-sidebar); }
+  .dark .bg-sidebar-gradient { background-color: var(--color-ui-dark-topbar); }
 
-  /* Card con gradiente sutil de iluminación superior */
-  .bg-card-tinted {
-    background-image: linear-gradient(180deg, rgba(255,255,255,0.96) 0%, rgba(255,255,255,0.88) 100%);
-  }
-  .dark .bg-card-tinted {
-    background-image: linear-gradient(180deg, rgba(60,60,60,0.92) 0%, rgba(40,40,40,0.88) 100%);
-  }
-
-  /* Card con tinte de acento diagonal (purple en light, teal en dark).
-     Para widgets de dashboard que quieran resaltar sin usar glass. */
-  .bg-card-tinted-accent {
-    background-image: linear-gradient(135deg, rgba(113,75,103,0.15) 0%, rgba(113,75,103,0.05) 45%, transparent 100%);
-  }
-  .dark .bg-card-tinted-accent {
-    background-image: linear-gradient(135deg, rgba(32,168,174,0.25) 0%, rgba(32,168,174,0.10) 45%, transparent 100%);
-  }
-
-  /* Fondo principal de la app con tinte degradado (Beluga/Tulsar) */
-  .bg-app-gradient {
-    background-color: var(--color-ui-body);
-    background-image:
-      radial-gradient(ellipse 1100px 650px at 85% -5%, rgba(113,75,103,0.22), transparent 58%),
-      radial-gradient(ellipse 900px 550px at -5% 105%, rgba(1,126,132,0.14), transparent 62%),
-      radial-gradient(ellipse 700px 400px at 50% 50%, rgba(155,123,147,0.06), transparent 70%),
-      linear-gradient(180deg, #FBF6F8 0%, #F0E9EF 55%, #E8DEE8 100%);
-  }
-  .dark .bg-app-gradient {
-    background-color: var(--color-ui-dark-bg);
-    background-image:
-      radial-gradient(ellipse 1100px 700px at 75% 0%, rgba(155,123,147,0.18), transparent 55%),
-      radial-gradient(ellipse 900px 600px at 0% 100%, rgba(32,168,174,0.10), transparent 60%),
-      linear-gradient(180deg, #1A1212 0%, #181618 55%, #141113 100%);
-  }
-
-  /* Sidebar con gradiente vertical sutil (acompaña al fondo) */
-  .bg-sidebar-gradient {
-    background-image: linear-gradient(180deg, #2C2A2C 0%, #262426 60%, #221F22 100%);
-  }
-  .dark .bg-sidebar-gradient {
-    background-image: linear-gradient(180deg, #1F1A1E 0%, #1A1517 60%, #15101D 100%);
-  }
-
-  /* Borde gradiente diagonal (purple → teal) para tarjetas destacadas.
-     Técnica: doble background — gradient en `border-box` y fondo real en `padding-box`.
-     Aplicar sobre elemento con `border: 1px solid transparent`.
-     Uso: <Card class="border-glow-primary"> o <div class="border-glow-primary border"> */
-  .border-glow-primary {
-    border: 1px solid transparent;
-    background-image:
-      linear-gradient(var(--color-ui-card), var(--color-ui-card)),
-      linear-gradient(135deg, rgba(113,75,103,0.55) 0%, rgba(90,58,82,0.35) 45%, rgba(1,126,132,0.45) 100%);
-    background-origin: border-box;
-    background-clip: padding-box, border-box;
-  }
-  .dark .border-glow-primary {
-    background-image:
-      linear-gradient(var(--color-ui-dark-card), var(--color-ui-dark-card)),
-      linear-gradient(135deg, rgba(155,123,147,0.55) 0%, rgba(113,75,103,0.35) 45%, rgba(32,168,174,0.55) 100%);
-  }
-
-  /* Variante glass: borde gradiente + fondo semi-transparente con blur */
+  .border-glow-primary,
   .border-glow-glass {
-    border: 1px solid transparent;
-    background-image:
-      linear-gradient(rgba(255,255,255,0.72), rgba(255,255,255,0.72)),
-      linear-gradient(135deg, rgba(113,75,103,0.65) 0%, rgba(1,126,132,0.55) 100%);
-    background-origin: border-box;
-    background-clip: padding-box, border-box;
-    backdrop-filter: blur(14px) saturate(160%);
-    -webkit-backdrop-filter: blur(14px) saturate(160%);
-  }
-  .dark .border-glow-glass {
-    background-image:
-      linear-gradient(rgba(44,44,44,0.66), rgba(44,44,44,0.66)),
-      linear-gradient(135deg, rgba(155,123,147,0.7) 0%, rgba(32,168,174,0.6) 100%);
-    backdrop-filter: blur(14px) saturate(140%);
-    -webkit-backdrop-filter: blur(14px) saturate(140%);
-  }
-}
-
-/* Si el usuario prefiere transparencia reducida, fallback opaco */
-@media (prefers-reduced-transparency: reduce) {
-  .bg-card-glass {
+    border: 1px solid #C7D2FE;
     background-color: var(--color-ui-card);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
   }
-  .dark .bg-card-glass {
+  .dark .border-glow-primary,
+  .dark .border-glow-glass {
+    border-color: rgba(59,130,246,0.4);
     background-color: var(--color-ui-dark-card);
   }
-  .border-glow-glass {
-    background-image:
-      linear-gradient(var(--color-ui-card), var(--color-ui-card)),
-      linear-gradient(135deg, rgba(113,75,103,0.65) 0%, rgba(1,126,132,0.55) 100%);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+
+  /* Opción activa del menú lateral: filo claro a la izquierda */
+  .shadow-nav-active {
+    box-shadow: inset 3.5px 0 0 rgba(255,255,255,0.7), 0 3px 10px rgba(0,47,167,0.32);
   }
-  .dark .border-glow-glass {
-    background-image:
-      linear-gradient(var(--color-ui-dark-card), var(--color-ui-dark-card)),
-      linear-gradient(135deg, rgba(155,123,147,0.7) 0%, rgba(32,168,174,0.6) 100%);
+
+  /* Etiqueta de estado: fondo suave, borde y punto de color. El tono sale de
+     `--pill-dot`; en oscuro el fondo y el borde se derivan de él. */
+  .maya-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4em;
+    border: 1px solid var(--pill-border);
+    border-radius: 9999px;
+    background-color: var(--pill-bg);
+    color: var(--pill-fg);
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: nowrap;
   }
+  .maya-pill::before {
+    content: '';
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background-color: var(--pill-dot);
+  }
+  .maya-pill--primary { --pill-bg:#EEF2FF; --pill-fg:#1E40AF; --pill-border:#C7D2FE; --pill-dot:#3B82F6; }
+  .maya-pill--success { --pill-bg:#ECFDF5; --pill-fg:#065F46; --pill-border:#A7F3D0; --pill-dot:#10B981; }
+  .maya-pill--warning { --pill-bg:#FFFBEB; --pill-fg:#92400E; --pill-border:#FDE68A; --pill-dot:#F59E0B; }
+  .maya-pill--danger  { --pill-bg:#FEF2F2; --pill-fg:#991B1B; --pill-border:#FECACA; --pill-dot:#EF4444; }
+  .maya-pill--info    { --pill-bg:#F0F9FF; --pill-fg:#075985; --pill-border:#BAE6FD; --pill-dot:#0EA5E9; }
+  .maya-pill--neutral { --pill-bg:#F1F5F9; --pill-fg:#475569; --pill-border:#E2E8F0; --pill-dot:#94A3B8; }
+  .dark .maya-pill {
+    background-color: color-mix(in srgb, var(--pill-dot) 14%, transparent);
+    border-color: color-mix(in srgb, var(--pill-dot) 28%, transparent);
+  }
+  .dark .maya-pill--primary { --pill-fg:#93C5FD; }
+  .dark .maya-pill--success { --pill-fg:#6EE7B7; }
+  .dark .maya-pill--warning { --pill-fg:#FCD34D; }
+  .dark .maya-pill--danger  { --pill-fg:#FCA5A5; }
+  .dark .maya-pill--info    { --pill-fg:#7DD3FC; }
+  .dark .maya-pill--neutral { --pill-fg:#CBD5E1; }
 }
 
 @keyframes slide-up {
-  from { transform: translateY(12px); opacity: 0; }
+  from { transform: translateY(6px); opacity: 0; }
   to   { transform: translateY(0);    opacity: 1; }
 }
 @keyframes slide-up-full {
@@ -456,44 +404,7 @@ body {
   z-index: 5;
 }
 
-/* ─── PageTitle: imagen de cabecera ────────────────────────────────────── */
-.maya-page-title-image {
-  display: block;
-  margin-left: auto;
-  margin-right: auto;
-  width: auto;
-  max-height: 150px;
-  object-fit: contain;
-}
-
-/* ─── UserAlertsWidget: lienzo "AVISO" ────────────────────────────────── */
-/* Fondo principal del widget de avisos: gradiente diagonal purple→teal de
-   marca. Las decoraciones (blobs, puntos, ondas) viven en pseudo-elementos
-   o spans con clases dedicadas para mantener el JSX libre de estilos. */
-.maya-alerts-canvas {
-  background: linear-gradient(135deg, #714B67 0%, #8E5C7E 38%, #5BB8A8 100%);
-}
-.maya-alerts-blob-tr {
-  background: radial-gradient(circle, #F2C7E0 0%, transparent 70%);
-}
-.maya-alerts-blob-bl {
-  background: radial-gradient(circle, #5BB8A8 0%, transparent 65%);
-}
-.maya-alerts-dots {
-  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.9) 1.2px, transparent 1.5px);
-  background-size: 8px 8px;
-}
-/* Sombra cálida del megáfono (versión claro/crema). */
-.maya-megaphone-shadow {
-  filter: drop-shadow(0 10px 20px rgba(245, 158, 11, 0.4));
-}
-
 /* ─── DailyFichajesWidget ────────────────────────────────────────────── */
-.maya-fichaje-card {
-  /* Gradiente sutil de marca para la card del widget de fichajes. */
-  background-image: linear-gradient(180deg, rgba(113, 75, 103, 0.04) 0%, rgba(91, 184, 168, 0.02) 100%);
-}
-
 /* Barra de progreso de la jornada — segmentos. Los componentes solo
    inyectan las variables CSS `--seg-left` y `--seg-width`. */
 .maya-day-segment {
@@ -505,7 +416,7 @@ body {
   transition: left 200ms ease, width 200ms ease;
 }
 .maya-day-segment--closed {
-  background-image: linear-gradient(90deg, var(--color-success, #10B981), var(--color-success-dark, #047857));
+  background-color: #10B981;
 }
 .maya-day-segment--auto {
   background-color: var(--color-warning, #F59E0B);
@@ -513,7 +424,7 @@ body {
 .maya-day-segment--open {
   background-image: repeating-linear-gradient(
     45deg,
-    var(--color-success, #10B981) 0 6px,
+    #10B981 0 6px,
     rgba(255, 255, 255, 0.35) 6px 10px
   );
 }
@@ -523,8 +434,7 @@ body {
   bottom: 0;
   width: 1px;
   left: var(--now-left, 0%);
-  background-color: rgba(113, 75, 103, 0.8);
-  box-shadow: 0 0 4px var(--color-odoo-purple, #714B67);
+  background-color: var(--color-odoo-purple);
 }
 
 /* Avatar con gradiente determinístico por hue. Solo `--avatar-hue` y
@@ -562,10 +472,7 @@ body {
   background-color: var(--color-ui-dark-card, #1E293B);
 }
 
-/* ─── react-big-calendar: toolbar con botones glass + marca ────────────── */
-/* Sobrescribe los estilos por defecto del paquete para integrarlos con la
-   identidad Maya: efecto glass (fondo translúcido + blur), acento purple en
-   hover y gradiente diagonal en estado activo. */
+/* ─── react-big-calendar: barra con los botones del resto de la app ───── */
 .rbc-toolbar {
   margin-bottom: 0.75rem;
   gap: 0.5rem;
@@ -580,73 +487,70 @@ body {
   margin-left: 0;
 }
 .rbc-toolbar button {
-  background-color: rgba(255, 255, 255, 0.7);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(113, 75, 103, 0.18);
-  color: var(--color-text-primary, #1F2937);
+  background-color: var(--color-ui-card);
+  border: 1px solid var(--color-ui-border);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
   font-weight: 500;
-  border-radius: 0.5rem;
-  padding: 0.4rem 0.9rem;
-  transition: transform 150ms ease, box-shadow 150ms ease,
-    background-color 150ms ease, border-color 150ms ease, color 150ms ease;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  border-radius: var(--radius-md);
+  padding: 0.35rem 0.85rem;
+  transition: background-color 120ms var(--ease-out), border-color 120ms var(--ease-out),
+    color 120ms var(--ease-out);
 }
 .rbc-toolbar button:hover {
-  background-color: rgba(113, 75, 103, 0.08);
-  border-color: rgba(113, 75, 103, 0.4);
-  color: var(--color-odoo-purple, #714B67);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 10px rgba(113, 75, 103, 0.18);
+  background-color: #EEF2FF;
+  border-color: #C7D2FE;
+  color: var(--color-odoo-purple);
 }
 .rbc-toolbar button:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px rgba(113, 75, 103, 0.4);
+  box-shadow: var(--shadow-input);
 }
-/* Estado activo y todas sus combinaciones con :hover/:focus/:focus-visible —
-   react-big-calendar incluye reglas más específicas para `.rbc-active:focus`,
-   `.rbc-active:focus:hover`, etc. que devolvían el texto a negro al hacer
-   click. Listamos todas para ganarles en especificidad. */
+/* react-big-calendar incluye reglas más específicas para `.rbc-active:focus`,
+   `.rbc-active:focus:hover`, etc. que devuelven el texto a negro al pulsar.
+   Se listan todas para ganarles en especificidad. */
 .rbc-toolbar button.rbc-active,
 .rbc-toolbar button.rbc-active:hover,
 .rbc-toolbar button.rbc-active:focus,
 .rbc-toolbar button.rbc-active:focus:hover,
-.rbc-toolbar button.rbc-active:focus-visible,
-.rbc-toolbar button.rbc-active:focus-visible:hover,
 .rbc-toolbar button:active,
 .rbc-toolbar button:active:hover,
 .rbc-toolbar button:active:focus,
 .rbc-toolbar button:active:focus:hover {
-  /* Igual que el botón 'Fichar entrada' / Button variant primary: gradiente
-     purple→purple-dark muy sutil que se lee como sólido de marca. */
-  background-image: linear-gradient(135deg, #714B67 0%, #5A3A52 100%);
-  background-color: #714B67;
+  background-color: #002FA7;
+  border-color: #002FA7;
   color: #FFFFFF;
-  border-color: #5A3A52;
-  box-shadow: 0 2px 6px -2px rgba(113, 75, 103, 0.45);
-  transform: translateY(0);
+  box-shadow: none;
 }
 .rbc-toolbar-label {
   font-weight: 600;
-  color: var(--color-text-primary, #1F2937);
+  color: var(--color-text-primary);
   text-transform: capitalize;
 }
-/* Dark mode */
+.rbc-today {
+  background-color: #EEF2FF;
+}
 .dark .rbc-toolbar button {
-  background-color: rgba(30, 30, 30, 0.45);
-  border-color: rgba(255, 255, 255, 0.12);
-  color: var(--color-text-dark-primary, #E5E7EB);
+  background-color: var(--color-ui-dark-card);
+  border-color: var(--color-ui-dark-border);
+  color: var(--color-text-dark-secondary);
 }
 .dark .rbc-toolbar button:hover {
-  background-color: rgba(155, 123, 147, 0.15);
-  border-color: rgba(155, 123, 147, 0.45);
-  color: var(--color-odoo-dark-purple, #9B7B93);
+  background-color: rgba(59, 130, 246, 0.14);
+  border-color: rgba(59, 130, 246, 0.4);
+  color: var(--color-odoo-dark-purple);
 }
 .dark .rbc-toolbar button.rbc-active,
+.dark .rbc-toolbar button.rbc-active:hover,
+.dark .rbc-toolbar button.rbc-active:focus,
 .dark .rbc-toolbar button:active {
-  background-image: linear-gradient(135deg, #9B7B93, #6FCABE);
+  background-color: #2563EB;
+  border-color: #2563EB;
   color: #FFFFFF;
 }
 .dark .rbc-toolbar-label {
-  color: var(--color-text-dark-primary, #E5E7EB);
+  color: var(--color-text-dark-primary);
+}
+.dark .rbc-today {
+  background-color: rgba(59, 130, 246, 0.14);
 }

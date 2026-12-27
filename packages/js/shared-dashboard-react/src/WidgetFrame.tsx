@@ -7,11 +7,7 @@ interface WidgetFrameProps {
   editable?: boolean
   onRemove?: () => void
   removeAriaLabel?: string
-  /**
-   * Realza el widget con borde gradiente diagonal (purple → teal).
-   * Pensado para KPI hero del dashboard. Usar con moderación: 1-2 widgets
-   * destacados por pantalla, el resto queda con el frame estándar.
-   */
+  /** Realza el widget con borde azul claro. Usar en 1-2 por pantalla. */
   highlight?: boolean
   /**
    * Si true, el frame deja crecer su contenido fuera del card. Pensado para
@@ -52,23 +48,14 @@ export function WidgetFrame({
   const resolvedRemoveAriaLabel =
     removeAriaLabel ?? t('dashboard.removeWidget', { defaultValue: 'Remove widget' })
   const showRemove = editable && typeof onRemove === 'function'
-  // Surface premium: glassmorphism (con fallback automático via @media reduced-transparency)
-  // + sombra extendida con tinte morado + hover lift sutil en modo lectura.
-  // En modo edit no se aplica el lift para no competir con el drag.
-  // En modo highlight, sustituye el borde plano por gradiente diagonal.
   const baseSurface = highlight
-    ? 'border-glow-glass shadow-card-glass'
-    : 'bg-card-glass shadow-card-glass border border-ui-border/70 dark:border-ui-dark-border/70'
+    ? 'border-glow-primary shadow-card'
+    : 'bg-ui-card dark:bg-ui-dark-card shadow-card border border-ui-border dark:border-ui-dark-border'
   const frameClasses = [
     'relative h-full flex flex-col rounded-2xl',
     allowOverflow ? 'overflow-visible' : 'overflow-hidden',
     baseSurface,
-    editable
-      ? 'widget-drag-handle cursor-grab active:cursor-grabbing'
-      : 'motion-safe:transition-all motion-safe:duration-200 ease-out motion-safe:hover:-translate-y-0.5 motion-safe:hover:shadow-card-md',
-    !editable && !highlight
-      ? 'hover:border-odoo-purple/30 dark:hover:border-odoo-dark-purple/40'
-      : '',
+    editable ? 'widget-drag-handle cursor-grab active:cursor-grabbing' : '',
   ]
     .filter(Boolean)
     .join(' ')
@@ -77,8 +64,8 @@ export function WidgetFrame({
   return (
     <div className={frameClasses}>
       {!hideTitle && (
-        <div className="flex items-center justify-between px-4 py-2 border-b border-ui-border-l dark:border-ui-dark-border">
-          <span className="text-sm font-semibold text-text-primary dark:text-text-dark-primary truncate">
+        <div className="flex items-center justify-between shrink-0 px-4 py-2.5 border-b border-ui-border-l dark:border-ui-dark-border-l">
+          <span className="text-base font-semibold tracking-tight text-text-primary dark:text-text-dark-primary truncate">
             {title}
           </span>
           {showRemove && (
@@ -102,7 +89,7 @@ export function WidgetFrame({
           onMouseDown={(e) => e.stopPropagation()}
           onTouchStart={(e) => e.stopPropagation()}
           aria-label={resolvedRemoveAriaLabel}
-          className="absolute top-1 right-1 z-20 inline-flex items-center justify-center w-6 h-6 rounded-md text-text-secondary hover:text-danger hover:bg-danger/10 transition-colors text-lg leading-none cursor-pointer bg-ui-card/80 dark:bg-ui-dark-card/80 backdrop-blur"
+          className="absolute top-1 right-1 z-20 inline-flex items-center justify-center w-6 h-6 rounded-md text-text-secondary hover:text-danger hover:bg-danger/10 transition-colors text-lg leading-none cursor-pointer bg-ui-card dark:bg-ui-dark-card"
         >
           ×
         </button>

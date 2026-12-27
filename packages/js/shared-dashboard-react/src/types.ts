@@ -21,8 +21,7 @@ export interface WidgetDefinition {
   /** Si true, oculta la barra de título del frame. */
   hideTitle?: boolean
   /**
-   * Realza el widget con borde gradiente (purple → teal). Reservar para
-   * KPIs hero (1-2 por dashboard máximo).
+   * Realza el widget con borde azul claro. Reservar para 1-2 por panel.
    */
   highlight?: boolean
   /**

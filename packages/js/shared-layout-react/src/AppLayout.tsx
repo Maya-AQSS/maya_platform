@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Outlet } from 'react-router-dom'
 import { Sidebar } from './Sidebar'
 import { useDarkMode } from './useDarkMode'
-import { HamburgerIcon } from './navIcons'
+import { TopBar } from './TopBar'
+import { UserMenu } from './UserMenu'
 import type { NavItem } from './types'
 
 type AppLayoutProps = {
@@ -14,7 +15,7 @@ type AppLayoutProps = {
   /** Imagen del logo de la app (opcional). Si no se aporta, usa logo Maya. */
   brandLogoUrl?: string
 
-  // Datos de usuario (van al fondo del sidebar)
+  // Datos de usuario (menú de la barra superior)
   userName: string
   userEmail?: string
   userInitials: string
@@ -22,22 +23,31 @@ type AppLayoutProps = {
   onLogout: () => void
   onProfile?: () => void
 
-  // Slots opcionales en el footer del sidebar
-  /** Bloque de favoritos (típicamente <SidebarFavorites />). */
+  /** Bloque de favoritos del menú lateral (típicamente <SidebarFavorites />). */
   favoritesSlot?: ReactNode
-  /** Notificaciones (típicamente <NotificationsBell />). */
+  /** Notificaciones de la barra superior (típicamente <NotificationsBell />). */
   notificationsSlot?: ReactNode
 
   /** Si se aporta, renderiza children en lugar de <Outlet />. */
   children?: ReactNode
 }
 
+const COLLAPSED_KEY = 'maya-sidebar-collapsed'
+
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(COLLAPSED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
 /**
- * Layout principal Maya — versión 2026 sin Topbar.
- * - Sidebar con brand, nav, y footer apilado (favoritos / notificaciones / usuario).
- * - El contenido principal renderiza directamente las rutas; cada página gestiona
- *   su propio `<PageTitle>` (sin header global).
- * - Toggle de tema, perfil y logout viven en el SidebarUserBlock al fondo del sidebar.
+ * Layout principal Maya.
+ * - Barra superior fija: botón del menú, marca, notificaciones y usuario (tema,
+ *   perfil y cerrar sesión).
+ * - Menú lateral plegable con navegación y favoritos; recuerda si estaba plegado.
+ * - El contenido renderiza las rutas; cada página gestiona su `<PageTitle>`.
  *
  * Skip-link `#main-content` para WCAG 2.4.1 (Bypass Blocks).
  */
@@ -58,13 +68,21 @@ export function AppLayout({
 }: AppLayoutProps) {
   const { t } = useTranslation('common')
   const { isDark, toggle: handleToggleDark } = useDarkMode()
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readCollapsed)
   const [mobileOpen, setMobileOpen] = useState(false)
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(COLLAPSED_KEY, sidebarCollapsed ? '1' : '0')
+    } catch {
+      // Sin almacenamiento disponible: el menú funciona igual, solo no se recuerda.
+    }
+  }, [sidebarCollapsed])
 
   // Exponemos el ancho efectivo del sidebar como CSS variable para que
   // overlays/modales descendientes puedan posicionarse al lado del aside
   // sin cubrirlo. Se actualiza con la transición y respeta el modo móvil.
-  const sidebarWidthDesktop = sidebarCollapsed ? '4.25rem' : '17rem'
+  const sidebarWidthDesktop = sidebarCollapsed ? '3.75rem' : '15.625rem'
 
   return (
     <div
@@ -86,46 +104,46 @@ export function AppLayout({
         {t('layout.skipToContent', { defaultValue: 'Skip to main content' })}
       </a>
 
+      <TopBar
+        brandName={brandName}
+        brandLogoUrl={brandLogoUrl}
+        sidebarCollapsed={sidebarCollapsed}
+        onToggleSidebar={() => setSidebarCollapsed((prev) => !prev)}
+        mobileOpen={mobileOpen}
+        onToggleMobile={() => setMobileOpen((prev) => !prev)}
+        notificationsSlot={notificationsSlot}
+        userSlot={
+          <UserMenu
+            userName={userName}
+            userEmail={userEmail}
+            userInitials={userInitials}
+            userAvatarUrl={userAvatarUrl}
+            onLogout={onLogout}
+            onProfile={onProfile}
+            isDark={isDark}
+            onToggleDark={handleToggleDark}
+          />
+        }
+      />
+
       <Sidebar
         navItems={navItems}
-        brandName={brandName}
         brandVersion={brandVersion}
-        brandLogoUrl={brandLogoUrl}
         collapsed={sidebarCollapsed}
-        onToggle={() => setSidebarCollapsed((prev) => !prev)}
         mobileOpen={mobileOpen}
         onMobileClose={() => setMobileOpen(false)}
         favoritesSlot={favoritesSlot}
-        notificationsSlot={notificationsSlot}
-        userName={userName}
-        userEmail={userEmail}
-        userInitials={userInitials}
-        userAvatarUrl={userAvatarUrl}
-        onLogout={onLogout}
-        onProfile={onProfile}
-        isDark={isDark}
-        onToggleDark={handleToggleDark}
       />
 
-      {/* Botón hamburguesa flotante en móvil (sin topbar). */}
-      <button
-        type="button"
-        onClick={() => setMobileOpen(true)}
-        aria-label={t('layout.openSidebarMenu', { defaultValue: 'Open side menu' })}
-        className="md:hidden fixed top-4 left-4 z-[90] inline-flex items-center justify-center w-10 h-10 rounded-full bg-gradient-primary text-text-inverse shadow-[0_4px_14px_-4px_rgba(113,75,103,0.55)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-odoo-purple/35"
-      >
-        <HamburgerIcon />
-      </button>
-
       <div
-        className={`flex flex-col min-h-screen transition-[margin] duration-200 ${
-          sidebarCollapsed ? 'md:ml-[4.25rem]' : 'md:ml-[17rem]'
+        className={`flex flex-col min-h-screen pt-[var(--topbar-h,3rem)] transition-[margin] duration-200 ${
+          sidebarCollapsed ? 'md:ml-[3.75rem]' : 'md:ml-[15.625rem]'
         }`}
       >
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex-1 p-4 sm:p-6 md:p-8 overflow-x-clip focus-visible:outline-none"
+          className="flex-1 p-4 sm:p-6 overflow-x-clip focus-visible:outline-none"
         >
           {children ?? <Outlet />}
         </main>

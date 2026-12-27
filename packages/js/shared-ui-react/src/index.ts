@@ -88,3 +88,4 @@ export {
   type PaginateResult,
   type PageNumber,
 } from './paginationLib'
+export { IconPill, type IconPillTone } from './IconPill'

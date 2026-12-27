@@ -21,11 +21,11 @@ type CardProps = DivProps & {
   interactive?: boolean
   /** Padding del contenedor (gestionado normalmente por sub-componentes; default `none`). */
   padding?: 'none' | 'sm' | 'md' | 'lg'
-  /** Radio de la tarjeta. Default `xl` (16px). `2xl` (24px) para hero/dashboard. */
+  /** Radio de la tarjeta. Default `xl` (14px). */
   radius?: 'lg' | 'xl' | '2xl'
-  /** Aplica fondo glass (translúcido + blur). Para superficies destacadas en dashboards. */
+  /** @deprecated Sin efecto: todas las tarjetas son lisas. */
   glass?: boolean
-  /** Sombra elevada con tinte morado. */
+  /** Sombra elevada. */
   float?: boolean
 }
 
@@ -46,21 +46,18 @@ function CardRoot({
   interactive = false,
   padding = 'none',
   radius = 'xl',
-  glass = false,
+  glass: _glass,
   float = false,
   className = '',
   children,
   ...rest
 }: CardProps) {
-  const surface = glass
-    ? 'bg-card-glass border border-white/40 dark:border-white/8'
-    : 'bg-card-tinted dark:bg-card-tinted border border-ui-border-l dark:border-ui-dark-border-l'
-  const shadow = float
-    ? 'shadow-[0_24px_48px_-16px_rgba(15,23,42,0.18),0_8px_16px_-8px_rgba(113,75,103,0.18)]'
-    : 'shadow-card'
+  const surface =
+    'bg-ui-card dark:bg-ui-dark-card border border-ui-border-l dark:border-ui-dark-border-l'
+  const shadow = float ? 'shadow-card-md' : 'shadow-card'
   const base = `${surface} ${shadow} ${radiusClass[radius]} overflow-hidden`
   const interactiveCls = interactive
-    ? 'motion-safe:transition-all motion-safe:duration-200 ease-out hover:border-odoo-purple/30 dark:hover:border-odoo-dark-purple/40 hover:shadow-card-md motion-safe:hover:-translate-y-0.5 cursor-pointer focus-within:ring-2 focus-within:ring-odoo-purple/30 focus-within:ring-offset-2 focus-within:ring-offset-ui-body dark:focus-within:ring-offset-ui-dark-bg'
+    ? 'motion-safe:transition-all motion-safe:duration-150 hover:border-odoo-purple/30 hover:shadow-card-md motion-safe:hover:-translate-y-px cursor-pointer focus-within:ring-2 focus-within:ring-odoo-purple/30 focus-within:ring-offset-2 focus-within:ring-offset-ui-body dark:focus-within:ring-offset-ui-dark-bg'
     : ''
   const merged = `${base} ${interactiveCls} ${paddingClass[padding]} ${className}`.trim()
   return (
@@ -84,7 +81,7 @@ function CardHeader({ className = '', children, ...rest }: DivProps) {
 function CardTitle({ children, className = '', ...rest }: HTMLAttributes<HTMLHeadingElement>) {
   return (
     <h3
-      className={`text-base font-bold text-text-primary dark:text-text-dark-primary tracking-tight font-display ${className}`.trim()}
+      className={`text-base font-semibold text-text-primary dark:text-text-dark-primary font-display ${className}`.trim()}
       {...rest}
     >
       {children}

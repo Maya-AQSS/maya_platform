@@ -1,8 +1,8 @@
 /**
- * Clases compartidas para controles de formulario (Maya / Odoo).
+ * Clases compartidas para controles de formulario (altura de 36px, foco azul).
  */
 const FIELD_SHELL =
-  'w-full rounded border border-ui-border dark:border-ui-dark-border bg-ui-card dark:bg-ui-dark-bg text-text-primary dark:text-text-dark-primary disabled:opacity-50 disabled:cursor-not-allowed';
+  'w-full min-h-9 rounded-md border border-ui-border dark:border-ui-dark-border bg-ui-card dark:bg-ui-dark-card text-text-primary dark:text-text-dark-primary placeholder:text-text-muted dark:placeholder:text-text-dark-muted transition-colors focus:outline-none focus:border-odoo-purple focus:ring-2 focus:ring-odoo-purple/20 disabled:opacity-50 disabled:cursor-not-allowed';
 
 /** Padding y tipografía por contexto. */
 export const FIELD_SIZE_CLASS = {

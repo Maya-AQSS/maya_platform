@@ -13,14 +13,10 @@ type Props = {
 }
 
 const toneClass: Record<AlertTone, string> = {
-  danger:
-    'border-danger-light bg-danger-light/30 text-danger-dark dark:border-danger/40 dark:bg-danger/10 dark:text-danger',
-  warning:
-    'border-warning/40 bg-warning-light/40 text-warning-dark dark:border-warning/30 dark:bg-warning-dark/15 dark:text-warning',
-  info:
-    'border-odoo-purple/30 bg-odoo-purple/5 text-text-primary dark:border-odoo-dark-purple/40 dark:bg-odoo-dark-purple/10 dark:text-text-dark-primary',
-  success:
-    'border-odoo-teal/40 bg-odoo-teal/5 text-text-primary dark:border-odoo-teal/30 dark:bg-odoo-teal/10 dark:text-text-dark-primary',
+  danger: 'border-danger/25 bg-danger/6 text-danger-dark dark:text-danger',
+  warning: 'border-warning/40 bg-warning/10 text-warning-dark dark:text-warning',
+  info: 'border-info/25 bg-info/6 text-info-dark dark:text-info',
+  success: 'border-success/25 bg-success/6 text-success-dark dark:text-success',
 }
 
 const defaultIcon: Record<AlertTone, string> = {
