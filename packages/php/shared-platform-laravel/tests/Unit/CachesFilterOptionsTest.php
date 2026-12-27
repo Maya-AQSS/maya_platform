@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Cache;
+use Maya\Platform\Data\ApplicationRefDto;
 use Maya\Platform\Support\CachesFilterOptions;
 
 /**
@@ -89,3 +90,48 @@ it('supports zero ttl (no-cache semantics delegated to Cache driver)', function 
 
     expect($result)->toBe([]);
 });
+
+it('devuelve las mismas opciones al leerlas de una caché que serializa', function (): void {
+    $service = new FilterOptionService;
+    $calls = 0;
+    $resolver = function () use (&$calls): array {
+        $calls++;
+
+        return [['id' => 1, 'name' => 'DMS'], ['id' => 2, 'name' => 'Logs']];
+    };
+
+    $first = $service->getOptions('filter:arrays', 300, $resolver);
+    $second = $service->getOptions('filter:arrays', 300, $resolver);
+
+    expect($second)->toBe($first)->and($calls)->toBe(1);
+});
+
+it('rechaza los objetos que la caché no podría devolver', function (mixed $options): void {
+    expect(fn () => (new FilterOptionService)->getOptions('filter:objects', 300, fn () => $options))
+        ->toThrow(LogicException::class, 'filter:objects');
+})->with([
+    'Collection' => [fn () => collect(['1' => 'DMS'])],
+    'lista de DTO' => [fn () => [new ApplicationRefDto(1, 'DMS', 'dms')]],
+]);
+
+it('los rechaza también con un almacén que no serializa, como el de las pruebas de las apps', function (): void {
+    config(['cache.stores.array.serialize' => false]);
+
+    expect(fn () => (new FilterOptionService)->getOptions('filter:objects', 300, fn () => collect(['DMS'])))
+        ->toThrow(LogicException::class);
+});
+
+it('admite los objetos que la app permite en cache.serializable_classes', function (mixed $allowed): void {
+    config(['cache.serializable_classes' => $allowed]);
+    $service = new FilterOptionService;
+    $resolver = fn (): array => [new ApplicationRefDto(1, 'DMS', 'dms')];
+
+    $first = $service->getOptions('filter:allowed', 300, $resolver);
+    $second = $service->getOptions('filter:allowed', 300, $resolver);
+
+    expect($second)->toEqual($first);
+})->with([
+    'sin restricción' => [null],
+    'todas' => [true],
+    'en la lista' => [[ApplicationRefDto::class]],
+]);
