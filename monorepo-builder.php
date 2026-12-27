@@ -26,9 +26,9 @@ return static function (MBConfig $mbConfig): void {
     // Keep dev dependencies in sync across all PHP packages.
     $mbConfig->dataToAppend([
         'require-dev' => [
-            'pestphp/pest' => '^3.0',
-            'pestphp/pest-plugin-laravel' => '^3.0',
-            'orchestra/testbench' => '^9.0 || ^10.0',
+            'pestphp/pest' => '^4.4',
+            'pestphp/pest-plugin-laravel' => '^4.1',
+            'orchestra/testbench' => '^11.0',
             'mockery/mockery' => '^1.6',
         ],
     ]);
