@@ -16,10 +16,14 @@ use Throwable;
  * `res.lang`). Degrada con elegancia: si la vista no existe o el FDW falla,
  * devuelve el conjunto de locales con catálogo i18n de UI ({@see Locale}).
  *
- * Cache: TTL 5 min, key `languages:active`.
+ * Cache: TTL 5 min, key `languages:active:v2`. Guarda arrays y no DTO: con
+ * `cache.serializable_classes = false` (Laravel 13) los objetos vuelven de Redis
+ * como `__PHP_Incomplete_Class`. La v1 guardaba DTO; de ahí el cambio de clave.
  */
 final class LanguageReader implements LanguageReaderInterface
 {
+    private const CACHE_KEY = 'languages:active:v2';
+
     private const CACHE_TTL = 300;
 
     /** Etiquetas nativas para el fallback por enum. */
@@ -32,10 +36,18 @@ final class LanguageReader implements LanguageReaderInterface
     public function active(): array
     {
         try {
-            return Cache::remember(
-                'languages:active',
+            $rows = Cache::remember(
+                self::CACHE_KEY,
                 self::CACHE_TTL,
-                fn (): array => $this->readFromView(),
+                fn (): array => array_map(
+                    static fn (LanguageDto $l): array => $l->toArray(),
+                    $this->readFromView(),
+                ),
+            );
+
+            return array_map(
+                static fn (array $r): LanguageDto => new LanguageDto($r['code'], $r['name'], $r['is_default']),
+                $rows,
             );
         } catch (Throwable) {
             return $this->fallback();
