@@ -10,12 +10,12 @@
     },
     "require": {
         "php": "^8.4",
-        "illuminate/support": "^11.0 || ^12.0 || ^13.0",
+        "illuminate/support": "^13.0",
         "league/commonmark": "^2.8"
     },
     "require-dev": {
-        "pestphp/pest": "^3.0",
-        "orchestra/testbench": "^9.0 || ^10.0"
+        "pestphp/pest": "^4.4",
+        "orchestra/testbench": "^11.0"
     },
     "suggest": {
         "phpoffice/phpword": "Required for DocxExporter (HTML to .docx export)."

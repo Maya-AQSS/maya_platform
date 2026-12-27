@@ -10,19 +10,19 @@
     },
     "require": {
         "php": "^8.4",
-        "illuminate/broadcasting": "^11.0 || ^12.0 || ^13.0",
-        "illuminate/events": "^11.0 || ^12.0 || ^13.0",
-        "illuminate/log": "^11.0 || ^12.0 || ^13.0",
-        "illuminate/queue": "^11.0 || ^12.0 || ^13.0",
-        "illuminate/support": "^11.0 || ^12.0 || ^13.0",
+        "illuminate/broadcasting": "^13.0",
+        "illuminate/events": "^13.0",
+        "illuminate/log": "^13.0",
+        "illuminate/queue": "^13.0",
+        "illuminate/support": "^13.0",
         "monolog/monolog": "^3.0",
         "php-amqplib/php-amqplib": "^3.5",
         "ramsey/uuid": "^4.7"
     },
     "require-dev": {
-        "pestphp/pest": "^3.0",
-        "pestphp/pest-plugin-laravel": "^3.0",
-        "orchestra/testbench": "^9.0 || ^10.0",
+        "pestphp/pest": "^4.4",
+        "pestphp/pest-plugin-laravel": "^4.1",
+        "orchestra/testbench": "^11.0",
         "mockery/mockery": "^1.6"
     },
     "autoload": {
