@@ -38,11 +38,10 @@ use PhpAmqpLib\Message\AMQPMessage;
  *
  * Usage in subclasses:
  *
+ *     #[Signature('audit:consume {--queue=audit.ingest}')]
+ *     #[Description('Consume audit events from RabbitMQ')]
  *     class ConsumeAudit extends ConsumeQueueCommand
  *     {
- *         protected $signature = 'audit:consume {--queue=audit.ingest}';
- *         protected $description = 'Consume audit events from RabbitMQ';
- *
  *         public function queueName(): string
  *         {
  *             return (string) ($this->option('queue') ?: config('messaging.queues.audit_ingest', 'audit.ingest'));

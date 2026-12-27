@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Maya\Platform\Console\Commands;
 
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
@@ -20,16 +22,14 @@ use Illuminate\Support\Str;
  *
  * Restaurar: php artisan db:seed --class="Database\Seeders\Snapshot\DatabaseSnapshotSeeder"
  */
+#[Signature('db:generate-seeders
+    {--connection= : Conexión de BD a volcar (por defecto la default)}
+    {--path=Snapshot : Subcarpeta dentro de database/seeders donde escribir}
+    {--exclude=* : Tablas adicionales a excluir}
+    {--chunk=100 : Filas por sentencia insert}')]
+#[Description('Genera seeders a partir de los datos actuales de la base de datos (solo no-producción)')]
 class GenerateSeedersFromDatabase extends Command
 {
-    protected $signature = 'db:generate-seeders
-        {--connection= : Conexión de BD a volcar (por defecto la default)}
-        {--path=Snapshot : Subcarpeta dentro de database/seeders donde escribir}
-        {--exclude=* : Tablas adicionales a excluir}
-        {--chunk=100 : Filas por sentencia insert}';
-
-    protected $description = 'Genera seeders a partir de los datos actuales de la base de datos (solo no-producción)';
-
     /** Tablas de infraestructura que nunca forman parte del snapshot. */
     private const DEFAULT_EXCLUDES = [
         'migrations',
