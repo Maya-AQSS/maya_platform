@@ -41,10 +41,8 @@ use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
  * | Any other HttpExceptionInterface          | $e->getStatusCode() |
  * | Anything else                             | 500    |
  *
- * *`ModelNotFoundException` extends `NotFoundHttpException` in Laravel 12+, but even
- * in earlier versions it ultimately produces a 404 via the default handler. This
- * renderer intercepts it via `HttpExceptionInterface` (which all Symfony HTTP
- * exceptions implement) for earlier versions.
+ * *Laravel's handler converts `ModelNotFoundException` into `NotFoundHttpException`
+ * before calling the render callbacks, so it reaches this renderer as a 404.
  *
  * ## Response body
  * Always `{"message": "..."}`. Adds `{"errors": {...}}` for `ValidationException`.
