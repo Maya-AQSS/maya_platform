@@ -84,7 +84,7 @@ export function Pagination({
 
   const activeBtn =
     baseBtn +
-    ' bg-gradient-primary text-text-inverse border-transparent shadow-[0_3px_10px_-3px_rgba(113,75,103,0.55)]'
+    ' bg-gradient-primary text-text-inverse border-transparent'
 
   return (
     <div

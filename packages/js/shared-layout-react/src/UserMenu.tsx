@@ -17,19 +17,15 @@ type Props = {
   onProfile?: () => void
   isDark: boolean
   onToggleDark: () => void
-  /** Cuando el sidebar está colapsado, muestra solo el avatar. */
-  collapsed?: boolean
 }
 
 /**
- * Bloque de usuario al fondo del sidebar.
- * - Expandido: avatar + nombre + email; al hacer click abre un menú con
- *   tema, perfil y cerrar sesión.
- * - Colapsado: solo avatar; mismo menú al click (se abre a la derecha).
+ * Menú de usuario de la barra superior: avatar y nombre (solo avatar en móvil).
+ * Al pulsar abre un menú con tema, perfil y cerrar sesión.
  *
  * Patrón ARIA `menubutton` con flechas, Home/End, Esc y restauración de foco.
  */
-export function SidebarUserBlock({
+export function UserMenu({
   userName,
   userEmail,
   userInitials,
@@ -38,7 +34,6 @@ export function SidebarUserBlock({
   onProfile,
   isDark,
   onToggleDark,
-  collapsed = false,
 }: Props) {
   const { t } = useTranslation('common')
   const [open, setOpen] = useState(false)
@@ -111,7 +106,7 @@ export function SidebarUserBlock({
     label: isDark ? t('userMenu.lightMode') : t('userMenu.darkMode'),
     onClick: onToggleDark,
     icon: () => (isDark ? <SunIcon /> : <MoonIcon />),
-    // Sol amber, luna púrpura — refleja el modo destino al pulsar.
+    // Sol ámbar, luna azul — refleja el modo destino al pulsar.
     iconClass: isDark ? 'text-warning' : 'text-odoo-purple dark:text-odoo-dark-purple',
   })
 
@@ -120,7 +115,7 @@ export function SidebarUserBlock({
       label: t('userMenu.profile'),
       onClick: onProfile,
       icon: () => <ProfileIcon />,
-      iconClass: 'text-odoo-teal dark:text-odoo-teal-d',
+      iconClass: 'text-odoo-teal',
     })
   }
 
@@ -132,49 +127,36 @@ export function SidebarUserBlock({
     iconClass: 'text-danger',
   })
 
-  // Posicionamiento del menú:
-  // - Expandido: pop-up por encima del bloque, alineado a la izquierda del trigger.
-  // - Colapsado: pop-out a la derecha del avatar.
-  const menuPositionClass = collapsed
-    ? 'left-full bottom-0 ml-2'
-    : 'bottom-full left-3 right-3 mb-2'
-
   return (
-    <div ref={rootRef} className="relative border-t border-text-inverse/8 px-3 py-3">
+    <div ref={rootRef} className="relative">
       <button
         ref={triggerRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label={t('layout.userMenuOf', {
+          name: userName,
+          defaultValue: `Menu of ${userName}`,
+        })}
         title={userEmail ? `${userName} · ${userEmail}` : userName}
-        className={[
-          'w-full rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-inverse/30',
-          collapsed
-            ? 'flex items-center justify-center'
-            : 'flex items-center gap-3 px-2 py-2 text-left hover:bg-text-inverse/5 transition-colors',
-        ].join(' ')}
+        className="flex items-center gap-2 rounded-md px-1.5 py-1 text-left hover:bg-ui-sidebar-hover dark:hover:bg-white/8 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-odoo-purple/40"
       >
         <Avatar
           src={userAvatarUrl ?? undefined}
           initials={userInitials}
           name={userName}
-          size="md"
-          interactive={collapsed}
-          className="ring-2 ring-text-inverse/10 shrink-0"
+          size="sm"
+          className="shrink-0"
         />
-        {!collapsed && (
-          <>
-            <span className="flex-1 min-w-0 text-base font-semibold text-text-inverse truncate">
-              {userName}
-            </span>
-            <ChevronUpIcon
-              className={`w-3 h-3 text-text-inverse/50 shrink-0 transition-transform duration-150 ${
-                open ? '' : 'rotate-180'
-              }`}
-            />
-          </>
-        )}
+        <span className="hidden sm:block max-w-[14rem] truncate text-sm font-semibold text-text-primary dark:text-text-dark-primary">
+          {userName}
+        </span>
+        <ChevronDownIcon
+          className={`w-3 h-3 shrink-0 text-text-secondary dark:text-text-dark-secondary transition-transform duration-150 ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
       </button>
 
       {open ? (
@@ -184,22 +166,16 @@ export function SidebarUserBlock({
             name: userName,
             defaultValue: `Menu of ${userName}`,
           })}
-          className={[
-            'absolute z-[210] min-w-[200px] py-1',
-            'bg-ui-card dark:bg-ui-dark-card border border-ui-border dark:border-ui-dark-border rounded-lg shadow-dropdown',
-            menuPositionClass,
-          ].join(' ')}
+          className="absolute right-0 top-full mt-2 z-[210] w-60 max-w-[92vw] py-1 bg-ui-card dark:bg-ui-dark-card border border-ui-border dark:border-ui-dark-border rounded-lg shadow-dropdown motion-safe:animate-fade-in-up"
         >
-          {/* En modo colapsado el trigger no muestra texto, así que el menú lo
-              añade en su cabecera. En expandido el trigger ya muestra el
-              nombre y omitimos esta sección para no duplicar. */}
-          {collapsed ? (
-            <div className="px-3 py-2 border-b border-ui-border-l dark:border-ui-dark-border-l">
-              <p className="text-sm font-semibold text-text-primary dark:text-text-dark-primary truncate">
-                {userName}
-              </p>
-            </div>
-          ) : null}
+          <div className="px-3 py-2 mb-1 border-b border-ui-border-l dark:border-ui-dark-border-l">
+            <p className="m-0 text-sm font-semibold text-text-primary dark:text-text-dark-primary truncate">
+              {userName}
+            </p>
+            {userEmail ? (
+              <p className="m-0 text-xs text-text-muted dark:text-text-dark-muted truncate">{userEmail}</p>
+            ) : null}
+          </div>
           {menuItems.map((item, idx) => (
             <button
               key={item.label}
@@ -267,10 +243,10 @@ function LogoutIcon() {
   )
 }
 
-function ChevronUpIcon({ className }: { className?: string }) {
+function ChevronDownIcon({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <polyline points="18 15 12 9 6 15" />
+      <polyline points="6 9 12 15 18 9" />
     </svg>
   )
 }

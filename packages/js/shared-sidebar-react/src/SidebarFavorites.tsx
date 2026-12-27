@@ -30,21 +30,17 @@ export function SidebarFavorites({ label, ...authOptions }: SidebarFavoritesProp
   return (
     <div
       className={[
-        'mt-4 pt-3 border-t border-text-inverse/8',
+        'mt-4 pt-3 border-t border-ui-border dark:border-ui-dark-border',
         collapsed ? 'px-0' : 'px-1',
       ].join(' ')}
     >
       {!collapsed && (
-        <p className="text-xs font-semibold text-text-inverse/40 uppercase tracking-wider px-2 mb-1">
+        <p className="m-0 text-2xs font-bold text-text-secondary dark:text-text-dark-secondary uppercase tracking-[0.06em] px-3 mb-1.5">
           {sectionLabel}
         </p>
       )}
       {favorites.map((fav) => (
-        // Icono sin color — hereda el tono `text-text-inverse/70` del NavLink
-        // padre y se intensifica a `text-text-inverse` en hover. El icono
-        // único por app sigue diferenciándolas; el color de marca se reserva
-        // para superficies destacadas (badges, headers) donde no compite con
-        // los items principales del sidebar.
+        // Icono sin color: hereda el del enlace. El dibujo de cada app ya las distingue.
         <a
           key={fav.id}
           href={fav.traefik_url || '#'}
@@ -52,12 +48,12 @@ export function SidebarFavorites({ label, ...authOptions }: SidebarFavoritesProp
           rel="noopener noreferrer"
           title={fav.name}
           className={[
-            'flex items-center rounded-xl text-sm font-medium text-text-inverse/70 hover:text-text-inverse hover:bg-text-inverse/8 transition-colors whitespace-nowrap overflow-hidden',
-            collapsed ? 'justify-center px-0 py-2.5' : 'gap-3 px-3.5 py-2.5',
+            'flex items-center rounded-[7px] text-sm font-medium text-text-primary dark:text-text-dark-primary hover:text-odoo-purple hover:bg-ui-sidebar-hover dark:hover:bg-white/8 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-odoo-purple/40 whitespace-nowrap overflow-hidden',
+            collapsed ? 'justify-center px-0 py-1.5' : 'gap-2.5 px-3 py-1.5',
           ].join(' ')}
         >
           <span
-            className="shrink-0 w-6 h-6 flex items-center justify-center [&>svg]:w-[22px] [&>svg]:h-[22px]"
+            className="shrink-0 w-5 h-5 flex items-center justify-center [&>svg]:w-[18px] [&>svg]:h-[18px]"
             aria-hidden="true"
           >
             {getAppIcon(fav.icon)}

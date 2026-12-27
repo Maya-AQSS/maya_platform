@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 type Props = {
-  /** Texto del label (uppercase). */
+  /** Texto del label. */
   label: ReactNode
   /** Si true, el label es solo accesible (sr-only). */
   hideLabel?: boolean
@@ -15,7 +15,7 @@ type Props = {
 /**
  * Field wrapper para paneles de filtros (`<DataTable filtersPanel={...}>`).
  *
- * Encapsula el patrón label-uppercase + control que se repite en authz/dms/logs.
+ * Encapsula el patrón label + control que se repite en authz/dms/logs.
  * Para el control, pasa cualquier hijo: `<TextInput>`, `<MultiSelect>`, etc.
  *
  * @example
@@ -25,7 +25,7 @@ type Props = {
  */
 export function FilterField({ label, hideLabel = false, htmlFor, children, className = '' }: Props) {
   const labelBase =
-    'text-text-secondary dark:text-text-dark-secondary text-xs font-medium uppercase tracking-wide'
+    'text-text-secondary dark:text-text-dark-secondary text-sm font-semibold'
   return (
     <div className={`flex flex-col gap-1.5 min-w-0 ${className}`}>
       <label

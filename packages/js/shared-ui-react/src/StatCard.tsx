@@ -1,17 +1,18 @@
 import type { ReactNode } from 'react'
+import { IconPill } from './IconPill'
 
 type Props = {
   /** Etiqueta secundaria (ej: "Ventas totales"). */
   label: ReactNode
   /** Valor protagonista (ej: "95k", "82%"). Acepta string o ReactNode. */
   value: ReactNode
-  /** Icono a la izquierda del label. */
+  /** Icono, en un recuadro suave a la derecha. */
   icon?: ReactNode
   /** Variación porcentual respecto a un periodo anterior (positiva o negativa). */
   deltaPct?: number
   /** Texto del periodo de comparación (ej: "vs mes anterior"). */
   deltaPeriod?: string
-  /** Cuando true, aplica el gradiente al número. Default true. */
+  /** @deprecated Sin efecto: la cifra va en el color del texto. */
   gradient?: boolean
   /** Tamaño visual del valor. */
   size?: 'sm' | 'md' | 'lg'
@@ -20,13 +21,12 @@ type Props = {
 
 const valueSize: Record<NonNullable<Props['size']>, string> = {
   sm: 'text-2xl',
-  md: 'text-3xl sm:text-4xl',
-  lg: 'text-4xl sm:text-5xl',
+  md: 'text-3xl',
+  lg: 'text-4xl',
 }
 
 /**
- * Tarjeta de métrica con número grande (gradiente opcional) + delta.
- * Pensada para dashboards estilo Tulsar/Beluga.
+ * Tarjeta de indicador: etiqueta, cifra, icono opcional y variación.
  *
  *   <StatCard label="Emails" value="95k" deltaPct={12} deltaPeriod="vs sem anterior" />
  */
@@ -36,7 +36,6 @@ export function StatCard({
   icon,
   deltaPct,
   deltaPeriod,
-  gradient = true,
   size = 'md',
   className = '',
 }: Props) {
@@ -47,23 +46,23 @@ export function StatCard({
     <div
       className={[
         'rounded-2xl border border-ui-border-l dark:border-ui-dark-border-l',
-        'bg-card-tinted shadow-card',
-        'px-5 py-4 flex flex-col gap-1',
+        'bg-ui-card dark:bg-ui-dark-card shadow-card',
+        'px-[18px] py-4 flex flex-col gap-1.5',
         className,
       ].join(' ').trim()}
     >
-      <div className="flex items-center gap-2 text-xs font-medium text-text-secondary dark:text-text-dark-secondary uppercase tracking-wider">
-        {icon ? <span aria-hidden className="shrink-0">{icon}</span> : null}
-        <span className="truncate">{label}</span>
+      <div className="flex items-start justify-between gap-2">
+        <span className="min-w-0 truncate text-sm font-medium text-text-secondary dark:text-text-dark-secondary">
+          {label}
+        </span>
+        {icon ? <IconPill>{icon}</IconPill> : null}
       </div>
       <div
         className={[
-          'font-display font-extrabold tracking-tight leading-none',
+          'font-display font-bold tracking-[-0.025em] leading-tight tabular-nums',
+          'text-text-primary dark:text-text-dark-primary',
           valueSize[size],
-          gradient
-            ? 'text-gradient-primary'
-            : 'text-text-primary dark:text-text-dark-primary',
-        ].join(' ').trim()}
+        ].join(' ')}
       >
         {value}
       </div>
@@ -71,8 +70,8 @@ export function StatCard({
         <div
           className={[
             'mt-1 inline-flex items-center gap-1.5 text-xs font-semibold',
-            positive ? 'text-success-dark dark:text-success' : '',
-            negative ? 'text-danger-dark dark:text-danger' : '',
+            positive ? 'text-success' : '',
+            negative ? 'text-danger' : '',
             !positive && !negative ? 'text-text-secondary dark:text-text-dark-secondary' : '',
           ].join(' ').trim()}
         >

@@ -47,7 +47,7 @@ export function DashboardSkeleton({ blocks, blockCount = 2 }: DashboardSkeletonP
   const layout = blocks ?? Array.from({ length: blockCount }, () => DEFAULT_BLOCK)
 
   return (
-    <div className="p-4 sm:p-6 grid grid-cols-12 gap-4 animate-pulse">
+    <div className="grid grid-cols-12 gap-4 animate-pulse">
       {layout.map((block, i) => (
         <div
           key={i}

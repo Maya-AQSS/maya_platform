@@ -5,7 +5,7 @@
  * aprobado, archivado) y de visibilidad (personal, global, etc.) para que TODAS
  * las vistas usen los mismos colores y los devs no pongan paletas Tailwind a
  * mano. Las clases resuelven a tokens definidos en
- * `maya_infra/configs/styles/index.css` — los colores hex viven en un solo
+ * `shared-styles/index.css` — los colores hex viven en un solo
  * sitio (no en componentes).
  */
 
@@ -20,22 +20,21 @@ export type DocStatus = 'draft' | 'in_review' | 'published' | 'archived'
 export type VisibilityLevel = 'personal' | 'global' | 'study_type' | 'study' | 'module' | 'team'
 
 /**
- * Devuelve las clases Tailwind para un badge de estado.
- * Usa los tokens semánticos `warning` (borrador / en revisión), `success`
- * (publicado) y `ui-border/text-secondary` (archivado).
+ * Devuelve las clases de la pastilla de estado (`.maya-pill`): ámbar borrador,
+ * azul claro en revisión, verde publicado, rojo rechazado y gris el resto.
  */
 export function statusBadgeClass(status: DocStatus | string): string {
   switch (status) {
     case 'draft':
-      return 'bg-warning-light text-warning-dark dark:bg-warning-dark/30 dark:text-warning-light'
+      return 'maya-pill maya-pill--warning'
     case 'in_review':
-      return 'bg-info/15 text-info-dark dark:bg-info-dark/30 dark:text-info-light'
+      return 'maya-pill maya-pill--info'
     case 'published':
-      return 'bg-success-light text-success-dark dark:bg-success-dark/30 dark:text-success-light'
-    case 'archived':
-      return 'bg-ui-border text-text-secondary dark:bg-ui-dark-border dark:text-text-dark-secondary'
+      return 'maya-pill maya-pill--success'
+    case 'rejected':
+      return 'maya-pill maya-pill--danger'
     default:
-      return 'bg-ui-border text-text-secondary dark:bg-ui-dark-border dark:text-text-dark-secondary'
+      return 'maya-pill maya-pill--neutral'
   }
 }
 
@@ -46,7 +45,7 @@ export function statusBadgeClass(status: DocStatus | string): string {
 export function visibilityBadgeClass(level: VisibilityLevel | string): string {
   switch (level) {
     case 'personal':
-      return 'bg-ui-border text-text-secondary dark:bg-ui-dark-border dark:text-text-dark-secondary'
+      return 'bg-ui-thead text-text-secondary dark:bg-ui-dark-thead dark:text-text-dark-secondary'
     case 'global':
       return 'bg-cat-global text-cat-global-fg dark:bg-cat-dark-global dark:text-cat-dark-global-fg'
     case 'study_type':
@@ -58,6 +57,6 @@ export function visibilityBadgeClass(level: VisibilityLevel | string): string {
     case 'team':
       return 'bg-cat-team text-cat-team-fg dark:bg-cat-dark-team dark:text-cat-dark-team-fg'
     default:
-      return 'bg-ui-border text-text-secondary dark:bg-ui-dark-border dark:text-text-dark-secondary'
+      return 'bg-ui-thead text-text-secondary dark:bg-ui-dark-thead dark:text-text-dark-secondary'
   }
 }

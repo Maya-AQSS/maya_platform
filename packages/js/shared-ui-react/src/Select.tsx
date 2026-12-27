@@ -10,7 +10,7 @@ export const Select = forwardRef<HTMLSelectElement, Props>(function Select(
   { fieldSize = 'sm', error, className = '', children, ...rest },
   ref,
 ) {
-  const errorCls = error ? 'border-danger dark:border-danger' : ''
+  const errorCls = error ? 'border-danger! focus:ring-danger/20!' : ''
   return (
     <select
       ref={ref}
