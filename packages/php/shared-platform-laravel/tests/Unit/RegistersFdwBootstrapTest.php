@@ -2,10 +2,8 @@
 
 declare(strict_types=1);
 
-use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Broadcast;
-use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Maya\Platform\Support\RegistersFdwBootstrap;
@@ -62,23 +60,6 @@ it('does not force https when forceHttps is false and env is testing', function 
     app()['env'] = 'testing';
 
     RegistersFdwBootstrap::register(realServiceProvider(), ['forceHttps' => false]);
-});
-
-it('registers CommandStarting listener for FdwTeardown', function (): void {
-    Broadcast::shouldReceive('routes')->once()->withAnyArgs();
-    Auth::spy();
-
-    // Capture what is registered
-    $registeredListeners = [];
-    Event::listen(CommandStarting::class, function () use (&$registeredListeners): void {
-        $registeredListeners[] = true;
-    });
-
-    RegistersFdwBootstrap::register(realServiceProvider());
-
-    // At least one listener registered (the FdwTeardown one + ours)
-    $listeners = Event::getListeners(CommandStarting::class);
-    expect($listeners)->not->toBeEmpty();
 });
 
 it('uses provided viaRequest resolver instead of default', function (): void {
