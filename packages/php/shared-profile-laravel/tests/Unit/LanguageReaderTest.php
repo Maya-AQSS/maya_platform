@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Maya\Profile\Controllers\LanguageController;
@@ -68,15 +69,35 @@ it('sirve desde la caché los idiomas por defecto si la vista está vacía', fun
     createLanguagesTable();
 
     $first = (new LanguageReader)->active();
+    DB::table('languages')->insert(['code' => 'fr', 'name' => 'Français', 'is_default' => false]);
     $second = (new LanguageReader)->active();
 
     expect(array_column($first, 'code'))->toBe(['es', 'va', 'en'])
         ->and($second)->toEqual($first);
 });
 
-it('degrada a los idiomas por defecto si no existe la vista', function (): void {
+it('degrada a los idiomas por defecto si no existe la vista, lo registra y no lo guarda', function (): void {
+    Log::spy();
+
     expect(array_column((new LanguageReader)->active(), 'code'))->toBe(['es', 'va', 'en']);
+    Log::shouldHaveReceived('warning')->once();
+
+    seedLanguages();
+    expect(array_column((new LanguageReader)->active(), 'code'))->toBe(['va', 'en']);
 });
+
+it('sustituye una entrada de caché estropeada por lo que dice la vista', function (mixed $broken): void {
+    seedLanguages();
+    Cache::put('languages:active:v2', $broken, 300);
+
+    expect(array_column((new LanguageReader)->active(), 'code'))->toBe(['va', 'en'])
+        ->and(array_column(Cache::get('languages:active:v2'), 'code'))->toBe(['va', 'en']);
+})->with([
+    'otras claves' => [[['codigo' => 'roto']]],
+    'tipos cambiados' => [[['code' => 'es', 'name' => 'Español', 'is_default' => 'sí']]],
+    'no son filas' => [['es', 'va']],
+    'no es una lista' => ['es'],
+]);
 
 it('GET /languages responde lo mismo en la segunda petición', function (): void {
     seedLanguages();
