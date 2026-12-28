@@ -17,14 +17,14 @@ trait UsesPostgres
 
     protected string $pgAppRole;
 
-    protected function setUpPostgres(): void
+    public function setUpPostgres(): void
     {
         if (getenv('TEST_PG_HOST') === false) {
             $this->markTestSkipped('Necesita PostgreSQL: define TEST_PG_HOST.');
         }
 
         $id = bin2hex(random_bytes(4));
-        $this->pgDatabase = "l13_platform_{$id}";
+        $this->pgDatabase = "l13_test_{$id}";
         $this->pgAppRole = "l13_app_{$id}";
 
         $this->definePgConnection('pg_admin', 'postgres');
@@ -45,7 +45,7 @@ trait UsesPostgres
     }
 
     /** La app: dueña de `public` y con USAGE sobre postgres_fdw, como en los despliegues. */
-    protected function usePgAppRole(): void
+    public function usePgAppRole(): void
     {
         DB::unprepared("
             CREATE EXTENSION IF NOT EXISTS postgres_fdw;
