@@ -11,6 +11,8 @@ use Illuminate\Validation\ValidationException;
  * Normaliza un par (from, to) ISO 8601 a UTC, dilata fechas-solo a end-of-day
  * para el campo `to` y valida que to ≥ from. Usado por los FormRequests que
  * filtran por rango temporal (audit listing, logs listing).
+ *
+ * `to` es inclusivo: se compara con `<=`.
  */
 class DateRangeFilter
 {
@@ -58,7 +60,8 @@ class DateRangeFilter
                 $date = $date->endOfDay();
             }
 
-            return $date->utc()->toIso8601String();
+            // Sin la fracción, el fin del día dejaría fuera lo registrado en su último segundo.
+            return $date->utc()->format($date->microsecond === 0 ? 'Y-m-d\TH:i:sP' : 'Y-m-d\TH:i:s.uP');
         } catch (\Throwable) {
             throw ValidationException::withMessages([
                 $field => __('validation.date', ['attribute' => $field]),

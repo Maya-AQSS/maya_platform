@@ -81,6 +81,17 @@ it('does not escape safe characters', function (): void {
     expect(AccentFold::escapeLike('hello world'))->toBe('hello world');
 });
 
+it('con ESCAPE encuentra los comodines como texto, también en SQLite', function (string $text): void {
+    $sqlite = new PDO('sqlite::memory:');
+    $find = $sqlite->prepare("select ? like ? escape '\\'");
+
+    $find->execute([$text, '%'.AccentFold::escapeLike($text).'%']);
+    expect((int) $find->fetchColumn())->toBe(1);
+
+    $find->execute(['otra cosa', '%'.AccentFold::escapeLike($text).'%']);
+    expect((int) $find->fetchColumn())->toBe(0);
+})->with(['a%b', 'a_b', 'a\\b', '%']);
+
 // ─── sqlFoldedLowerColumn() ───────────────────────────────────────────────────
 
 it('returns translate expression for pgsql driver', function (): void {
