@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
  * vistas locales `teams` y `team_members` no cambian.
  *
  * - `testing` / BD `*_test`: no-op (tablas físicas).
- * - resto: `ALTER FOREIGN TABLE … OPTIONS (SET schema_name, SET table_name)` (si la tabla existe).
+ * - resto: `ALTER FOREIGN TABLE … OPTIONS (SET schema_name, SET table_name)`.
  */
 return new class extends Migration
 {
@@ -37,7 +37,7 @@ return new class extends Migration
         }
 
         foreach (self::FOREIGN_TABLES as $table => $view) {
-            DB::statement("ALTER FOREIGN TABLE IF EXISTS {$table} OPTIONS (SET schema_name 'maya_apps', SET table_name '{$view}')");
+            DB::statement("ALTER FOREIGN TABLE {$table} OPTIONS (SET schema_name 'maya_apps', SET table_name '{$view}')");
         }
     }
 

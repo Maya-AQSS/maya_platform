@@ -1,6 +1,7 @@
 <?php
 
 use Maya\Platform\Database\PostgresFdwMigration;
+use Maya\Profile\Database\FdwCredentials;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
@@ -83,8 +84,7 @@ return new class extends Migration
         $host     = (string) config('database.fdw.team_members.host',     env('DB_HOST', 'maya_infra_postgres'));
         $port     = (string) config('database.fdw.team_members.port',     '5432');
         $database = (string) config('database.fdw.team_members.database', 'odoo');
-        $username = (string) config('database.fdw.team_members.username', 'maya');
-        $password = (string) config('database.fdw.team_members.password', 'secret');
+        [$username, $password] = FdwCredentials::for('team_members');
         $schema   = (string) config('database.fdw.team_members.schema',   'public');
         $source   = (string) config('database.fdw.team_members.table',    'v_dms_team_members');
 

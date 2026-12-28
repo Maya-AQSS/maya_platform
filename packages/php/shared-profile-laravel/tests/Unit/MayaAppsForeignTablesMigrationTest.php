@@ -78,7 +78,7 @@ it('repoints each foreign table to its maya_apps view, and back on down()', func
     $expectedUp = [];
     $expectedDown = [];
     foreach ($tables as $table => [$view, $before]) {
-        $expectedUp[] = "ALTER FOREIGN TABLE IF EXISTS {$table} OPTIONS (SET schema_name 'maya_apps', SET table_name '{$view}')";
+        $expectedUp[] = "ALTER FOREIGN TABLE {$table} OPTIONS (SET schema_name 'maya_apps', SET table_name '{$view}')";
         $expectedDown[] = "ALTER FOREIGN TABLE IF EXISTS {$table} OPTIONS (SET schema_name 'public', SET table_name '{$before}')";
     }
 

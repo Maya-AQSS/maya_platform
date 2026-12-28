@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
  * `languages` no cambia.
  *
  * - `testing` / BD `*_test`: no-op (tabla física sembrada).
- * - resto: `ALTER FOREIGN TABLE … OPTIONS (SET schema_name, SET table_name)` (si la tabla existe).
+ * - resto: `ALTER FOREIGN TABLE … OPTIONS (SET schema_name, SET table_name)`.
  */
 return new class extends Migration
 {
@@ -31,7 +31,7 @@ return new class extends Migration
             return;
         }
 
-        DB::statement("ALTER FOREIGN TABLE IF EXISTS res_lang_fdw OPTIONS (SET schema_name 'maya_apps', SET table_name 'v_app_languages')");
+        DB::statement("ALTER FOREIGN TABLE res_lang_fdw OPTIONS (SET schema_name 'maya_apps', SET table_name 'v_app_languages')");
     }
 
     public function down(): void

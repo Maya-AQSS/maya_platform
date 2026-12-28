@@ -123,14 +123,6 @@ return new class extends Migration
             ORDER BY m.code, m.name
         ");
 
-        $appUser = config('database.connections.pgsql.username');
-        if (is_string($appUser) && $appUser !== '') {
-            try {
-                DB::statement('REVOKE INSERT, UPDATE, DELETE ON '.self::FDW_TABLE.' FROM "'.$appUser.'"');
-                DB::statement('GRANT SELECT ON '.self::FDW_TABLE.' TO "'.$appUser.'"');
-            } catch (\Throwable $e) {
-                logger()->warning('FDW languages grants: '.$e->getMessage());
-            }
-        }
+        PostgresFdwMigration::revokeAppUserWriteOnFdwRelation(self::FDW_TABLE);
     }
 };
