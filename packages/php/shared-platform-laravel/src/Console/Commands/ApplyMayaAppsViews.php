@@ -92,8 +92,12 @@ class ApplyMayaAppsViews extends Command
     private function views(): array
     {
         $common = MayaAppsViews::fromDirectory(MayaAppsViews::commonPath(), MayaAppsViews::COMMON_OWNER);
-        $path = (string) ($this->option('path') ?: config('maya-views.path') ?: database_path('views'));
-        $app = MayaAppsViews::fromDirectory($path, $this->owner());
+        $path = (string) ($this->option('path') ?: config('maya-views.path'));
+        if ($path !== '' && ! is_dir($path)) {
+            throw new InvalidViewFile("No existe el directorio de vistas {$path}.");
+        }
+        // Una app sin vistas propias no tiene database/views.
+        $app = MayaAppsViews::fromDirectory($path ?: database_path('views'), $this->owner());
 
         $commonNames = array_map(static fn (ViewDefinition $v): string => $v->name, $common);
         foreach ($app as $view) {
