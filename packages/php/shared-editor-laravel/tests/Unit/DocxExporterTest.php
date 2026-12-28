@@ -165,6 +165,49 @@ it('deja que el texto de las celdas salte de línea, también en tablas anidadas
     expect($xml)->toContain('<w:tbl>')->not->toContain('w:noWrap');
 });
 
+function docxTable(string $text): array
+{
+    return ['type' => 'table', 'content' => [['type' => 'tableRow', 'content' => [
+        ['type' => 'tableCell', 'content' => [docxParagraph($text)]],
+    ]]]];
+}
+
+function docxItem(array ...$content): array
+{
+    return ['type' => 'listItem', 'content' => $content];
+}
+
+it('saca las tablas de las listas sin perder el orden', function (array $block, string $expected): void {
+    expect(docxTextOf($block, docxParagraph('.fin')))->toBe($expected);
+})->with([
+    'punto sin lista' => [docxItem(docxParagraph('punto'), docxTable('.tabla')), 'punto.tabla.fin'],
+    'varias tablas por lista' => [
+        ['type' => 'bulletList', 'content' => [
+            docxItem(docxParagraph('uno'), docxTable('.t1'), docxTable('.t2')),
+            docxItem(docxParagraph('.dos'), docxTable('.t3')),
+        ]],
+        'uno.dos.t1.t2.t3.fin',
+    ],
+    'lista dentro de otra' => [
+        ['type' => 'bulletList', 'content' => [
+            docxItem(docxParagraph('uno'), docxTable('.t1'), ['type' => 'orderedList', 'content' => [
+                docxItem(docxParagraph('.dentro'), docxTable('.t2')),
+            ]]),
+            docxItem(docxParagraph('.dos')),
+        ]],
+        'uno.dentro.dos.t1.t2.fin',
+    ],
+    'tabla con una lista con otra tabla' => [
+        ['type' => 'bulletList', 'content' => [docxItem(docxParagraph('uno'), ['type' => 'table', 'content' => [
+            ['type' => 'tableRow', 'content' => [['type' => 'tableCell', 'content' => [
+                ['type' => 'bulletList', 'content' => [docxItem(docxParagraph('.celda'), docxTable('.t2'))]],
+                docxParagraph('.tras la lista'),
+            ]]]],
+        ]])]],
+        'uno.celda.t2.tras la lista.fin',
+    ],
+]);
+
 it('exporta las tablas dentro de otros bloques, también ajustando el texto', function (array $block): void {
     $xml = documentXml(TiptapHtmlRenderer::renderNodes([$block]));
 

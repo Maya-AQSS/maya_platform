@@ -136,10 +136,17 @@ final class PhpWordHtml
             $wrapper->replaceWith(...iterator_to_array($wrapper->childNodes, false));
         }
 
-        // Una tabla no cabe en un punto de lista: sale detrás de la lista. Empieza
-        // por la última para que varias conserven el orden.
-        while ($table = $xpath->query('(//table[ancestor::*[self::li or self::table][1][self::li]])[last()]')->item(0)) {
-            $xpath->query('ancestor::*[self::ul or self::ol][1]', $table)->item(0)->after($table);
+        // Una tabla no cabe en un punto de lista: sale detrás de la lista más externa. Empieza por la
+        // última para que varias conserven el orden.
+        $tables = $this->select($xpath, '//table[ancestor::*[self::li or self::table][1][self::li]]');
+        foreach (array_reverse($tables) as $table) {
+            $list = null;
+            for ($node = $table->parentElement; $node !== null && $node->localName !== 'table'; $node = $node->parentElement) {
+                if (in_array($node->localName, ['li', 'ul', 'ol'], true)) {
+                    $list = $node;
+                }
+            }
+            $list?->after($table);
         }
 
         // El punto de lista es un solo párrafo de Word: sus bloques saldrían pegados.
