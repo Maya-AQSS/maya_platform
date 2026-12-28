@@ -1,8 +1,8 @@
 <?php
 
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Sleep;
 use Maya\Messaging\Support\AmqpConnectionFactory;
 use Maya\Messaging\Support\AmqpConsumer;
 use Mockery as m;
@@ -12,6 +12,7 @@ use Monolog\Handler\TestHandler;
 use PhpAmqpLib\Exception\AMQPConnectionClosedException;
 use PhpAmqpLib\Exception\AMQPTimeoutException;
 use PhpAmqpLib\Message\AMQPMessage;
+use PhpAmqpLib\Wire\AMQPTable;
 
 /**
  * Build a mock AMQPMessage with body + optional headers.
@@ -80,7 +81,7 @@ function makeConsumer(AMQPChannel $channel, int $maxRetries = 3): AmqpConsumer
 }
 
 beforeEach(function () {
-    Sleep::fake();
+    $this->freezeSecond();
     config([
         'logging.default' => 'memoria',
         'logging.channels.memoria' => ['driver' => 'monolog', 'handler' => TestHandler::class],
@@ -90,51 +91,75 @@ beforeEach(function () {
 afterEach(fn () => m::close());
 
 /**
- * Entrega el mismo mensaje hasta que se confirma o se rechaza sin reencolar, como un broker, y
- * devuelve lo que se respondió en cada entrega.
+ * Entrega los mensajes como un broker, de uno en uno, y adelanta el reloj cuando no hay ninguno.
+ * Devuelve cómo acaba cada mensaje, en orden, y en qué segundo: `['ack', 0]`, `['dlq', 50]`.
  *
- * @param  Closure(int $entrega): array<string, mixed>  $cabeceras
- * @return list<string>
+ * @param  array<string, string|array{0: string, 1: array<string, mixed>}>  $mensajes  message_id → cuerpo, o cuerpo y cabeceras
+ * @return array<string, array{0: string, 1: int}>
  */
-function entregarHastaElFinal(string $body, Closure $handler, ?Closure $cabeceras = null, ?string $messageId = 'm1'): array
+function consumir(array $mensajes, Closure $handler): array
 {
-    $respuestas = [];
-    $callback = null;
+    $inicio = now()->getTimestamp();
+    $finales = [];
+    $porEntregar = [];
+    foreach ($mensajes as $id => $mensaje) {
+        [$cuerpo, $cabeceras] = [...(array) $mensaje, null];
+        $porEntregar[] = new class($cuerpo, $id, $cabeceras, $finales, $inicio) extends AMQPMessage {
+            public function __construct(string $cuerpo, private string $id, ?array $cabeceras, private array &$finales, private int $inicio)
+            {
+                parent::__construct($cuerpo, array_filter([
+                    'message_id' => str_starts_with($id, 'sin-id') ? null : $id,
+                    'application_headers' => $cabeceras === null ? null : new AMQPTable($cabeceras),
+                ]));
+            }
 
+            public function ack($multiple = false): void
+            {
+                $this->finales[$this->id] = ['ack', now()->getTimestamp() - $this->inicio];
+            }
+
+            public function nack($requeue = false, $multiple = false): void
+            {
+                $this->finales[$this->id] = [$requeue ? 'requeue' : 'dlq', now()->getTimestamp() - $this->inicio];
+            }
+        };
+    }
+
+    $callback = null;
     $channel = m::mock(AMQPChannel::class);
     $channel->shouldReceive('basic_qos', 'close');
     $channel->shouldReceive('basic_consume')->andReturnUsing(function (...$args) use (&$callback) {
         $callback = $args[6];
     });
     $channel->shouldReceive('is_consuming')->andReturn(true);
-    $channel->shouldReceive('wait')->andReturnUsing(function () use (&$callback, &$respuestas, $body, $cabeceras, $messageId) {
-        $message = new class($body, $respuestas, array_filter([
-            'message_id' => $messageId,
-            'application_headers' => $cabeceras === null ? null : new PhpAmqpLib\Wire\AMQPTable($cabeceras(count($respuestas))),
-        ])) extends AMQPMessage {
-            public function __construct(string $body, private array &$respuestas, array $properties)
-            {
-                parent::__construct($body, $properties);
-            }
-
-            public function ack($multiple = false): void
-            {
-                $this->respuestas[] = 'ack';
-            }
-
-            public function nack($requeue = false, $multiple = false): void
-            {
-                $this->respuestas[] = $requeue ? 'requeue' : 'dlq';
-            }
-        };
-        $callback($message);
+    $channel->shouldReceive('wait')->andReturnUsing(function ($metodos, $sinBloquear, $segundos) use (&$callback, &$porEntregar) {
+        if ($porEntregar === []) {
+            test()->travel($segundos)->seconds();
+            throw new AMQPTimeoutException();
+        }
+        $callback(array_shift($porEntregar));
     });
 
-    makeConsumer($channel)->consume('test.queue', $handler, function () use (&$respuestas): bool {
-        return count($respuestas) >= 25 || ($respuestas !== [] && end($respuestas) !== 'requeue');
+    makeConsumer($channel)->consume('test.queue', $handler, function () use (&$finales, $mensajes, $inicio): bool {
+        return count($finales) === count($mensajes) || now()->getTimestamp() - $inicio > 600;
     });
 
-    return $respuestas;
+    return $finales;
+}
+
+/** El error que da Laravel cuando PostgreSQL rechaza una consulta. */
+function falloDePostgres(string $sqlstate, string $mensaje = 'ERROR:  fallo'): QueryException
+{
+    $pdo = new PDOException("SQLSTATE[{$sqlstate}]: Descripción: 7 {$mensaje}");
+    (new ReflectionProperty(Exception::class, 'code'))->setValue($pdo, $sqlstate);
+
+    return new QueryException('pgsql', 'insert into "logs" ("message") values (?)', ['DATO-PERSONAL'], $pdo);
+}
+
+/** @return list<Monolog\LogRecord> */
+function avisos(): array
+{
+    return Log::channel('memoria')->getLogger()->getHandlers()[0]->getRecords();
 }
 
 /**
@@ -199,15 +224,6 @@ it('marks message_id as processed in cache after successful handling', function 
 
 // ─── NACK on handler failure ──────────────────────────────────────────────
 
-it('NACKs with requeue when handler throws and retries remain', function () {
-    $message = makeMessage('{"event":"fail"}', 'fail-001', deathCount: 0);
-    $message->shouldReceive('nack')->with(true)->once(); // requeue: true
-
-    [$channel] = mockChannelWithMessage($message);
-    $consumer = makeConsumer($channel, maxRetries: 3);
-    $consumer->consume('test.queue', fn () => throw new RuntimeException('handler error'), oneShot());
-});
-
 it('NACKs without requeue (sends to DLQ) when max retries exhausted', function () {
     $message = makeMessage('{"event":"dlq"}', 'dlq-001', deathCount: 3);
     $message->shouldReceive('nack')->with(false)->once(); // requeue: false (DLQ)
@@ -217,51 +233,95 @@ it('NACKs without requeue (sends to DLQ) when max retries exhausted', function (
     $consumer->consume('test.queue', fn () => throw new RuntimeException('handler error'), oneShot());
 });
 
-it('reintenta tres veces con espera y después manda el mensaje a la DLQ', function (?string $messageId) {
-    $respuestas = entregarHastaElFinal('{"a":1}', fn () => throw new RuntimeException('BD caída'), messageId: $messageId);
+it('lo reintenta a los 5, 15 y 30 segundos y después lo manda a la DLQ', function (string $id) {
+    $intentos = [];
+    $inicio = now()->getTimestamp();
 
-    expect($respuestas)->toBe(['requeue', 'requeue', 'requeue', 'dlq']);
-    Sleep::assertSequence([Sleep::for(5)->seconds(), Sleep::for(15)->seconds(), Sleep::for(30)->seconds()]);
+    $finales = consumir([$id => '{"a":1}'], function () use (&$intentos, $inicio) {
+        $intentos[] = now()->getTimestamp() - $inicio;
+        throw new RuntimeException('BD caída');
+    });
 
-    $avisos = Log::channel('memoria')->getLogger()->getHandlers()[0]->getRecords();
-    expect(array_map(fn ($r) => $r->level->getName(), $avisos))->toBe(['WARNING', 'WARNING', 'WARNING', 'ERROR']);
-})->with(['con message_id' => 'm1', 'sin message_id' => null]);
+    expect($intentos)->toBe([0, 5, 20, 50])->and($finales)->toBe([$id => ['dlq', 50]])
+        ->and(array_map(fn ($r) => $r->level->getName(), avisos()))->toBe(['WARNING', 'WARNING', 'WARNING', 'ERROR']);
+})->with(['con message_id' => 'm1', 'sin message_id' => 'sin-id']);
 
-it('cuenta las entregas que indica una cola quorum', function () {
-    $respuestas = entregarHastaElFinal(
-        '{"a":1}',
-        fn () => throw new RuntimeException('falla'),
-        fn (int $entrega) => ['x-delivery-count' => $entrega + 2],
+it('sigue con los demás mensajes mientras uno espera otro intento', function () {
+    $finales = consumir(
+        ['falla' => '{"falla":true}', 'b' => '{}', 'c' => '{}'],
+        fn (array $payload) => $payload === [] ?: throw new RuntimeException('servicio caído'),
     );
 
-    expect($respuestas)->toBe(['requeue', 'dlq']);
+    expect($finales)->toBe(['b' => ['ack', 0], 'c' => ['ack', 0], 'falla' => ['dlq', 50]]);
 });
 
-it('olvida los fallos de un mensaje que acaba procesándose', function () {
+it('no reintenta un dato que la base de datos rechazará siempre', function (Throwable $error) {
+    $finales = consumir(['malo' => '{"malo":true}', 'b' => '{}'], fn (array $payload) => $payload === [] ?: throw $error);
+
+    expect($finales)->toBe(['malo' => ['dlq', 0], 'b' => ['ack', 0]]);
+})->with([
+    'carácter nulo en jsonb' => [falloDePostgres('22P05')],
+    'texto demasiado largo' => [falloDePostgres('22001')],
+    'restricción' => [falloDePostgres('23514')],
+    'límite de tamaño de un índice' => [falloDePostgres('54000')],
+    'envuelto en otra excepción' => [new RuntimeException('no se guardó', previous: falloDePostgres('22P05'))],
+]);
+
+it('reintenta los fallos de la base de datos que se pasan solos', function (string $sqlstate) {
     $intentos = 0;
-    $handler = function () use (&$intentos) {
+    $finales = consumir(['m1' => '{}'], function () use (&$intentos, $sqlstate) {
         if (++$intentos < 3) {
-            throw new RuntimeException('BD caída');
+            throw falloDePostgres($sqlstate);
         }
-    };
+    });
 
-    expect(entregarHastaElFinal('{"a":1}', $handler))->toBe(['requeue', 'requeue', 'ack'])
-        ->and(Cache::has('messaging:seen:m1'))->toBeTrue();
+    expect($finales)->toBe(['m1' => ['ack', 20]])->and(Cache::has('messaging:seen:m1'))->toBeTrue();
+})->with(['sin conexión' => '08006', 'interbloqueo' => '40P01', 'tabla sin migrar' => '42P01']);
+
+it('cuenta las entregas que indica una cola quorum', function () {
+    $finales = consumir(['m1' => ['{}', ['x-delivery-count' => 2]]], fn () => throw new RuntimeException('falla'));
+
+    expect($finales)->toBe(['m1' => ['dlq', 30]]);
 });
+
+it('una cabecera mal formada no detiene al consumidor', function (array $cabeceras) {
+    $finales = consumir(
+        ['malo' => ['{"malo":true}', $cabeceras], 'b' => '{}'],
+        fn (array $payload) => $payload === [] ?: throw new RuntimeException('falla'),
+    );
+
+    expect($finales)->toBe(['b' => ['ack', 0], 'malo' => ['dlq', 50]]);
+})->with([
+    'x-death de texto' => [['x-death' => 'x']],
+    'x-death numérico' => [['x-death' => 7]],
+    'x-death con entradas que no son tablas' => [['x-death' => ['x', 3]]],
+    'x-death con count de texto' => [['x-death' => [['count' => 'x']]]],
+    'x-death negativo' => [['x-death' => [['count' => -100]]]],
+    'x-delivery-count de lista' => [['x-delivery-count' => [1, 2]]],
+]);
 
 it('no reintenta un error que se repetiría igual', function (Throwable $error) {
-    expect(entregarHastaElFinal('{"a":1}', fn () => throw $error))->toBe(['dlq']);
-    Sleep::assertNeverSlept();
+    expect(consumir(['m1' => '{"a":1}'], fn () => throw $error))->toBe(['m1' => ['dlq', 0]]);
 })->with([
     'TypeError' => [new TypeError('null donde iba un texto')],
     'InvalidArgumentException' => [new InvalidArgumentException('dato no válido')],
 ]);
 
+it('los avisos no llevan los valores que se guardaban', function () {
+    $detalle = "ERROR:  new row violates check constraint \"tipo\"\nDETAIL:  Failing row contains (DATO-PERSONAL).";
+
+    consumir(['m1' => '{}'], fn () => throw falloDePostgres('23514', $detalle));
+
+    $aviso = avisos()[0];
+    expect(json_encode($aviso->context))->not->toContain('DATO-PERSONAL')
+        ->and($aviso->context['error'])->toContain('23514')->toContain('check constraint "tipo"');
+});
+
 it('confirma el mensaje procesado aunque no se pueda marcar en la caché', function () {
     Cache::shouldReceive('has')->andReturn(false);
     Cache::shouldReceive('put')->once()->andThrow(new RuntimeException('Redis caído'));
 
-    expect(entregarHastaElFinal('{"a":1}', fn () => null))->toBe(['ack']);
+    expect(consumir(['m1' => '{"a":1}'], fn () => null))->toBe(['m1' => ['ack', 0]]);
 });
 
 // ─── Invalid JSON ────────────────────────────────────────────────────────
@@ -276,8 +336,7 @@ it('NACKs to DLQ without requeue when JSON is invalid', function () {
 });
 
 it('manda a la DLQ un JSON que no es un objeto, sin llamar al handler', function (string $body) {
-    expect(entregarHastaElFinal($body, fn () => throw new RuntimeException('no debe llamarse')))->toBe(['dlq']);
-    Sleep::assertNeverSlept();
+    expect(consumir(['m1' => $body], fn () => throw new RuntimeException('no debe llamarse')))->toBe(['m1' => ['dlq', 0]]);
 })->with(['"texto"', '5', 'null']);
 
 it('consume un contenido con muchos niveles', function () {
@@ -286,7 +345,7 @@ it('consume un contenido con muchos niveles', function () {
         $contenido = ['type' => 'listItem', 'content' => [$contenido]];
     }
 
-    expect(entregarHastaElFinal(json_encode(['new_value' => $contenido]), fn () => null))->toBe(['ack']);
+    expect(consumir(['m1' => json_encode(['new_value' => $contenido])], fn () => null))->toBe(['m1' => ['ack', 0]]);
 });
 
 // ─── Conexión perdida ─────────────────────────────────────────────────────
