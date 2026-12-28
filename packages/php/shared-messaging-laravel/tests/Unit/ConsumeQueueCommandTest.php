@@ -90,8 +90,7 @@ function runCommandWithPayload(ConsumeQueueCommand $command, array $payload): in
         ->shouldReceive('consume')
         ->once()
         ->andReturnUsing(function (string $queue, \Closure $handler) use ($payload): void {
-            $raw = m::mock(AMQPMessage::class);
-            $handler($payload, $raw);
+            $handler($payload, new AMQPMessage('', ['message_id' => 'm1']));
         });
 
     $command->setLaravel(app());
@@ -177,8 +176,8 @@ it('does not rethrow UnrecoverableIngestionException (consumer ACKs = drop)', fu
 it('logs a warning when dropping an UnrecoverableIngestionException', function (): void {
     Log::shouldReceive('warning')
         ->once()
-        ->withArgs(function (string $message): bool {
-            return str_contains($message, 'dropping') || str_contains($message, 'unrecoverable');
+        ->withArgs(function (string $message, array $context): bool {
+            return str_contains($message, 'dropping') && $context['message_id'] === 'm1';
         });
     Log::shouldReceive('error')->zeroOrMoreTimes();
 

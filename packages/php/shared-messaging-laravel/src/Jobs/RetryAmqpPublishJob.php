@@ -115,6 +115,7 @@ class RetryAmqpPublishJob implements ShouldQueue
         Log::error('amqp.retry_exhausted', [
             'exchange'    => $this->exchange,
             'routing_key' => $this->routingKey,
+            'message_id'  => $this->properties['message_id'] ?? null,
             'tries'       => $this->tries,
             'error'       => $exception->getMessage(),
         ]);

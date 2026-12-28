@@ -107,6 +107,7 @@ abstract class ConsumeQueueCommand extends Command
                     // Validation / business-rule failure → drop so the queue stays unblocked.
                     // AmqpConsumer ACKs after the handler returns normally.
                     Log::warning(static::class . ': dropping unrecoverable message', [
+                        'message_id'   => $message->has('message_id') ? $message->get('message_id') : null,
                         'error'        => $e->getMessage(),
                         'payload_keys' => array_keys($payload),
                     ]);
