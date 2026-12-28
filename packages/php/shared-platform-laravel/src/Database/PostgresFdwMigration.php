@@ -248,6 +248,15 @@ final class PostgresFdwMigration
                 DB::statement('REVOKE INSERT, UPDATE, DELETE ON '.$fdwTableName.' FROM "'.$appUser.'"');
                 DB::statement('GRANT SELECT ON '.$fdwTableName.' TO "'.$appUser.'"');
             });
+
+            // PostgreSQL no falla si el permiso le llega por otro lado: un grupo, PUBLIC o ser superusuario.
+            $canStillWrite = DB::selectOne(
+                "SELECT has_table_privilege(?, ?, 'INSERT, UPDATE, DELETE') AS allowed",
+                [$appUser, $fdwTableName],
+            )?->allowed;
+            if ($canStillWrite === true) {
+                logger()->warning("FDW: {$appUser} can still write to {$fdwTableName} after the REVOKE");
+            }
         } catch (Throwable $e) {
             logger()->warning("FDW: could not set permissions for {$appUser} on {$fdwTableName}: {$e->getMessage()}");
         }

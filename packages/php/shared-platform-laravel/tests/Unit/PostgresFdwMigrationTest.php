@@ -95,6 +95,22 @@ it('conserva la vista aunque no se puedan ajustar los permisos', function (): vo
         ->and(DB::selectOne("SELECT to_regclass('public.users') IS NOT NULL AS ok")->ok)->toBeTrue();
 });
 
+it('avisa si la app puede seguir escribiendo después del REVOKE', function (string $grant, bool $warns): void {
+    $this->setUpPostgres();
+    DB::unprepared("CREATE TABLE users_fdw (id int); GRANT INSERT ON users_fdw TO {$this->pgAppRole}; {$grant}");
+    config(['database.connections.pgsql.username' => $this->pgAppRole]);
+    $log = Log::spy();
+
+    PostgresFdwMigration::revokeAppUserWriteOnFdwRelation('users_fdw');
+
+    $warns
+        ? $log->shouldHaveReceived('warning')->once()->with("FDW: {$this->pgAppRole} can still write to users_fdw after the REVOKE")
+        : $log->shouldNotHaveReceived('warning');
+})->with([
+    'solo tenía el suyo' => ['', false],
+    'le llega por PUBLIC' => ['GRANT UPDATE ON users_fdw TO PUBLIC', true],
+]);
+
 it('guarda la contraseña tal cual, al crear y al cambiarla', function (string $password): void {
     $this->setUpPostgres();
     $this->usePgAppRole();
