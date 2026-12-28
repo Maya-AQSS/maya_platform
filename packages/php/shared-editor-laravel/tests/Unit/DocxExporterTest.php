@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Maya\Editor\Renderers\TiptapHtmlRenderer;
 use Maya\Editor\Support\DocxExporter;
 use PhpOffice\PhpWord\Settings;
 
@@ -17,6 +18,34 @@ function documentXml(string $html): string
 
     return $xml;
 }
+
+/** Texto del .docx que sale de pintar los bloques con el renderer y exportarlos. */
+function docxTextOf(array ...$blocks): string
+{
+    $document = new DOMDocument;
+    expect($document->loadXML(documentXml(TiptapHtmlRenderer::renderNodes($blocks))))->toBeTrue();
+
+    return $document->textContent;
+}
+
+function docxParagraph(string|array ...$inline): array
+{
+    return ['type' => 'paragraph', 'content' => array_map(
+        fn (string|array $node): array => is_string($node) ? ['type' => 'text', 'text' => $node] : $node,
+        $inline,
+    )];
+}
+
+it('conserva los caracteres del texto que pinta el renderer', function (string $text): void {
+    expect(docxTextOf(docxParagraph($text)))->toBe($text);
+})->with([
+    "l'alumne d'FP",
+    'Lengua & Literatura',
+    'a < b > c',
+    'dijo "hola"',
+    'col·legi, perquè, això, cigüeña — 25 €',
+    'la entidad &apos; escrita tal cual',
+]);
 
 it('escapa los caracteres especiales del texto', function (): void {
     $xml = documentXml('<p>Lengua &amp; Literatura: a &lt; b</p>');

@@ -47,6 +47,9 @@ final class DocxExporter
             $word = new PhpWord();
             $word->getDocInfo()->setTitle($title);
             $section = $word->addSection();
+            // PhpWord descodifica entidades HTML 4, que no incluye `&apos;`, y el
+            // escape de arriba la escribiría literal en el documento.
+            $html = str_replace('&apos;', '&#039;', $html);
             // PhpWord parses a subset of HTML; CSS is ignored, but inline
             // tags (strong, em, table, ul/ol/li, img, a) are honoured.
             Html::addHtml($section, $html, false, false);
