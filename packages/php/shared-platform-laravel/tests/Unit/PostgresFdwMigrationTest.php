@@ -4,17 +4,20 @@ declare(strict_types=1);
 
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Maya\Platform\Database\PostgresFdwMigration;
 use Tests\Support\UsesPostgres;
 
 uses(UsesPostgres::class);
 
+afterEach(fn () => File::deleteDirectories(sys_get_temp_dir().'/l13-fdw'));
+
 /** Migración en un directorio temporal, para ejecutarla con el `migrate` de Laravel. */
 function migrationPath(string $up): string
 {
-    $dir = sys_get_temp_dir().'/l13-fdw-'.bin2hex(random_bytes(4));
-    mkdir($dir);
+    $dir = sys_get_temp_dir().'/l13-fdw/'.bin2hex(random_bytes(4));
+    File::makeDirectory($dir, recursive: true);
     file_put_contents($dir.'/2026_01_01_000000_fdw.php', <<<PHP
         <?php
         use Maya\Platform\Database\PostgresFdwMigration;
