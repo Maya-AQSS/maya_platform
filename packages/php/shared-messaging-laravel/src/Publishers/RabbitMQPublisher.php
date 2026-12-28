@@ -173,7 +173,7 @@ class RabbitMQPublisher implements MessagePublisher
     {
         $isLog = $lost['exchange'] === config('messaging.exchanges.logs');
 
-        LocalLog::write('warning', 'amqp.publish_unconfirmed', [
+        LocalLog::write($isLog ? LocalLog::levelFor($lost['payload']['severity'] ?? '') : 'warning', 'amqp.publish_unconfirmed', [
             'exchange'    => $lost['exchange'],
             'routing_key' => $lost['routingKey'],
             'message_id'  => $lost['properties']['message_id'],

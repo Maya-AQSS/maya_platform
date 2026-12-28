@@ -38,6 +38,19 @@ final class LocalLog
         }
     }
 
+    /**
+     * Nivel para guardar en local un evento de `maya.logs` que no se pudo publicar: el suyo. Con
+     * LOG_LEVEL=error, un `warning` se descartaría.
+     */
+    public static function levelFor(string $severity): string
+    {
+        return match ($severity) {
+            'critical' => 'critical',
+            'high'     => 'error',
+            default    => 'warning',
+        };
+    }
+
     private static function logger(): LoggerInterface
     {
         $channel = config('messaging.logging.fallback_channel') ?: config('logging.default') ?? 'null';

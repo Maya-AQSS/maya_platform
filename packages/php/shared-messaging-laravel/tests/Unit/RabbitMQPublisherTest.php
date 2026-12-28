@@ -196,19 +196,21 @@ it('en una petición web no olvida lo pendiente si la conexión se corta entre m
     Queue::assertPushed(RetryAmqpPublishJob::class, 1);
 });
 
-it('en una petición web, un log sin confirmar va al log local y no a la cola', function (): void {
+it('en una petición web, un log sin confirmar va al log local con su gravedad y no a la cola', function (string $gravedad, string $nivel): void {
     Queue::fake();
     comoPeticionWeb();
     config(['logging.default' => 'memoria', 'logging.channels.memoria' => ['driver' => 'monolog', 'handler' => TestHandler::class]]);
     $broker = new FakeBroker('nack');
 
-    (new RabbitMQPublisher(conexion($broker->port), 'app', publisherConfirm: true))->publish('maya.logs', 'app.high', ['message' => 'fallo']);
+    (new RabbitMQPublisher(conexion($broker->port), 'app', publisherConfirm: true))->publish('maya.logs', "app.{$gravedad}", ['severity' => $gravedad, 'message' => 'fallo']);
     app()->terminate();
 
     $registros = Log::channel('memoria')->getLogger()->getHandlers()[0]->getRecords();
-    expect($registros)->toHaveCount(1)->and($registros[0]->context['log'])->toBe(['message' => 'fallo']);
+    expect($registros)->toHaveCount(1)
+        ->and($registros[0]->level->getName())->toBe($nivel)
+        ->and($registros[0]->context['log'])->toBe(['severity' => $gravedad, 'message' => 'fallo']);
     Queue::assertNothingPushed();
-});
+})->with([['critical', 'CRITICAL'], ['high', 'ERROR'], ['medium', 'WARNING']]);
 
 it('publica por una conexión distinta de la del consumidor', function (): void {
     $broker = new FakeBroker;

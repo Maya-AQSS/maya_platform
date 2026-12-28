@@ -58,14 +58,7 @@ class LogPublisher
                 payload: $payload,
             );
         } catch (Throwable $e) {
-            // Mismo nivel que el evento: con LOG_LEVEL=error, un `warning` lo descartaría.
-            $level = match ($severity) {
-                'critical' => 'critical',
-                'high'     => 'error',
-                default    => 'warning',
-            };
-
-            LocalLog::write($level, 'log.publish_failed', [
+            LocalLog::write(LocalLog::levelFor($severity), 'log.publish_failed', [
                 'exchange'  => $this->exchange,
                 'app'       => $app,
                 'severity'  => $severity,
