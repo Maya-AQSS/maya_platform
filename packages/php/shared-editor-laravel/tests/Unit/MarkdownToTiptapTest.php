@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Maya\Editor\Converters\MarkdownToTiptap;
+use Maya\Editor\Renderers\TiptapHtmlRenderer;
 
 /** @param array<int,array<string,mixed>> $content */
 function findNode(array $content, string $type): ?array
@@ -91,3 +92,12 @@ it('wraps a doc via convertToDoc', function () {
     expect($doc['type'])->toBe('doc');
     expect($doc['content'][0]['type'])->toBe('paragraph');
 });
+
+it('conserva el texto y las imágenes de los bloques HTML', function (string $markdown, string $html) {
+    expect(TiptapHtmlRenderer::renderNodes(MarkdownToTiptap::convert($markdown)))->toBe($html);
+})->with([
+    'párrafos' => ["<div>\n<p>uno <b>dos</b> és</p>\n<p>tres</p>\n</div>\n\nfin", '<p>uno dos és</p><p>tres</p><p>fin</p>'],
+    'imagen' => ['<img src="https://ejemplo.test/a.png" alt="foto">', '<img src="https://ejemplo.test/a.png" alt="foto">'],
+    'Markdown entre etiquetas' => ["<details>\n<summary>más</summary>\n\n**dentro**\n\n</details>", '<p>más</p><p><strong>dentro</strong></p>'],
+    'comentario y script' => ["<!-- nota -->\n\n<script>x()</script>\n\nfin", '<p>fin</p>'],
+]);

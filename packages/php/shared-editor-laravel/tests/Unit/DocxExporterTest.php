@@ -112,6 +112,14 @@ it('separa los bloques de un mismo punto de lista', function (): void {
     expect(documentXml('<ul><li><p>uno</p><p>dos</p></li></ul>'))->toMatch('#uno</w:t>.*<w:br/>.*dos</w:t>#s');
 });
 
+it('numera las listas desde su inicio', function (): void {
+    $list = ['type' => 'orderedList', 'attrs' => ['start' => 5], 'content' => [
+        ['type' => 'listItem', 'content' => [docxParagraph('cinco')]],
+    ]];
+
+    expect(docxFiles(TiptapHtmlRenderer::renderNodes([$list]))['word/numbering.xml'])->toContain('<w:start w:val="5"/>');
+});
+
 it('incrusta las imágenes data: y no deja ficheros temporales', function (): void {
     $before = glob(sys_get_temp_dir().'/maya-docx-*');
 

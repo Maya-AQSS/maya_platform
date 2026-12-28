@@ -671,4 +671,51 @@ final class TiptapHtmlRendererTest extends TestCase
             $this->assertSame('', $iframe($src), "«{$src}» no debe pintar un iframe");
         }
     }
+
+    // ─── test_24: image inside a paragraph ──────────────────────────────────
+
+    public function test_24_image_inside_paragraph_is_kept_in_place(): void
+    {
+        $html = self::render(['type' => 'doc', 'content' => [[
+            'type' => 'paragraph',
+            'content' => [
+                ['type' => 'text', 'text' => 'antes '],
+                ['type' => 'image', 'attrs' => ['src' => 'https://ejemplo.test/a.png', 'alt' => 'foto']],
+                ['type' => 'text', 'text' => ' después'],
+            ],
+        ]]]);
+
+        $this->assertSame('<p>antes <img src="https://ejemplo.test/a.png" alt="foto"> después</p>', $html);
+    }
+
+    // ─── test_25: ordered list start ────────────────────────────────────────
+
+    public function test_25_ordered_list_keeps_its_start(): void
+    {
+        $list = fn (array $attrs): string => self::render(['type' => 'doc', 'content' => [[
+            'type' => 'orderedList',
+            'attrs' => $attrs,
+            'content' => [['type' => 'listItem', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'cinco']]]]]],
+        ]]]);
+
+        $this->assertSame('<ol start="5"><li>cinco</li></ol>', $list(['start' => 5]));
+        $this->assertSame('<ol><li>cinco</li></ol>', $list(['start' => 1]));
+        $this->assertSame('<ol><li>cinco</li></ol>', $list([]));
+    }
+
+    // ─── test_26: several paragraphs in a list item ─────────────────────────
+
+    public function test_26_paragraphs_of_a_list_item_stay_apart(): void
+    {
+        $paragraph = fn (string $text): array => ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]];
+
+        $this->assertSame('<ul><li>uno<p>dos</p></li></ul>', self::render(['type' => 'doc', 'content' => [[
+            'type' => 'bulletList',
+            'content' => [['type' => 'listItem', 'content' => [$paragraph('uno'), $paragraph('dos')]]],
+        ]]]));
+        $this->assertStringContainsString('> uno<p>dos</p></li>', self::render(['type' => 'doc', 'content' => [[
+            'type' => 'taskList',
+            'content' => [['type' => 'taskItem', 'content' => [$paragraph('uno'), $paragraph('dos')]]],
+        ]]]));
+    }
 }

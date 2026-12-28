@@ -73,7 +73,7 @@ final class TiptapHtmlRenderer
             'heading' => self::renderHeading($attrs, $inline, $styleAttr),
             'paragraph' => '<p'.$styleAttr.'>'.$inline.'</p>',
             'bulletList' => '<ul>'.self::renderNodes($content).'</ul>',
-            'orderedList' => '<ol>'.self::renderNodes($content).'</ol>',
+            'orderedList' => self::renderOrderedList($attrs, $content),
             'listItem' => '<li'.$styleAttr.'>'.self::renderListItemContent($content).'</li>',
             'taskList' => '<ul class="checklist">'.self::renderNodes($content).'</ul>',
             'taskItem' => self::renderTaskItem($attrs, $content, $styleAttr),
@@ -101,7 +101,21 @@ final class TiptapHtmlRenderer
     }
 
     /**
-     * listItem content is typically [paragraph(...), nestedList?].
+     * @param  array<string, mixed>  $attrs
+     * @param  array<int, array<string, mixed>>  $content
+     */
+    private static function renderOrderedList(array $attrs, array $content): string
+    {
+        $start = (int) ($attrs['start'] ?? 1);
+        $startAttr = $start !== 1 ? ' start="'.$start.'"' : '';
+
+        return '<ol'.$startAttr.'>'.self::renderNodes($content).'</ol>';
+    }
+
+    /**
+     * listItem content is typically [paragraph(...), nestedList?]. The opening
+     * paragraph is rendered inline; any later one keeps its `<p>`, or its text
+     * would run into the previous block.
      *
      * @param  array<int, array<string, mixed>>  $content
      */
@@ -113,7 +127,7 @@ final class TiptapHtmlRenderer
                 continue;
             }
             $type = (string) ($child['type'] ?? '');
-            if ($type === 'paragraph') {
+            if ($type === 'paragraph' && $out === '') {
                 $out .= self::renderInline((array) ($child['content'] ?? []));
             } else {
                 $out .= self::renderNode($child);
@@ -310,6 +324,9 @@ final class TiptapHtmlRenderer
                 $out .= self::wrapMarks($text, $marks);
             } elseif ($type === 'hardBreak') {
                 $out .= '<br>';
+            } elseif ($type === 'image') {
+                // Un `<figure>` no puede ir dentro de un párrafo.
+                $out .= self::renderImage(['caption' => ''] + (array) ($node['attrs'] ?? []));
             }
         }
 

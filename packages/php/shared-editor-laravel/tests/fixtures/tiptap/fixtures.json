@@ -124,5 +124,43 @@
         ]
       }
     ]
+  },
+  "list_item_several_paragraphs": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "bulletList",
+        "content": [
+          {
+            "type": "listItem",
+            "content": [
+              { "type": "paragraph", "content": [{ "type": "text", "text": "uno" }] },
+              { "type": "paragraph", "content": [{ "type": "text", "text": "dos" }] },
+              {
+                "type": "orderedList",
+                "attrs": { "start": 3 },
+                "content": [
+                  { "type": "listItem", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "tres" }] }] }
+                ]
+              },
+              { "type": "paragraph", "content": [{ "type": "text", "text": "cuatro" }] }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "image_in_paragraph": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          { "type": "text", "text": "antes " },
+          { "type": "image", "attrs": { "src": "/uploads/foto.png", "alt": "una foto" } },
+          { "type": "text", "text": " después" }
+        ]
+      }
+    ]
   }
 }

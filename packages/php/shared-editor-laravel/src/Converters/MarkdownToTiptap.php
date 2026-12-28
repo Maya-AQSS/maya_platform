@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace Maya\Editor\Converters;
 
+use Dom\HTMLDocument;
+use Dom\Node as HtmlNode;
 use League\CommonMark\Environment\Environment;
 use League\CommonMark\Extension\CommonMark\CommonMarkCoreExtension;
 use League\CommonMark\Extension\CommonMark\Node\Block\BlockQuote;
 use League\CommonMark\Extension\CommonMark\Node\Block\FencedCode;
 use League\CommonMark\Extension\CommonMark\Node\Block\Heading;
+use League\CommonMark\Extension\CommonMark\Node\Block\HtmlBlock;
 use League\CommonMark\Extension\CommonMark\Node\Block\IndentedCode;
 use League\CommonMark\Extension\CommonMark\Node\Block\ListBlock;
 use League\CommonMark\Extension\CommonMark\Node\Block\ThematicBreak;
@@ -78,6 +81,11 @@ final class MarkdownToTiptap
     {
         $out = [];
         foreach ($container->children() as $child) {
+            if ($child instanceof HtmlBlock) {
+                array_push($out, ...self::html($child->getLiteral()));
+
+                continue;
+            }
             $node = self::block($child);
             if ($node !== null) {
                 $out[] = $node;
@@ -120,6 +128,71 @@ final class MarkdownToTiptap
             'type' => 'codeBlock',
             'content' => $literal === '' ? [] : [['type' => 'text', 'text' => $literal]],
         ];
+    }
+
+    /**
+     * Rescata el contenido de un bloque HTML: un párrafo por bloque de texto y
+     * las imágenes. El formato del HTML no se conserva.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function html(string $html): array
+    {
+        $body = HTMLDocument::createFromString('<!DOCTYPE html><body>'.$html, LIBXML_NOERROR, 'UTF-8')->body;
+
+        $blocks = [['type' => 'paragraph', 'content' => []]];
+        if ($body !== null) {
+            self::htmlChildren($body, $blocks);
+        }
+
+        return array_values(array_filter(
+            $blocks,
+            static fn (array $block): bool => $block['type'] === 'image' || $block['content'] !== [],
+        ));
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $blocks  el último es siempre el párrafo abierto
+     */
+    private static function htmlChildren(HtmlNode $parent, array &$blocks): void
+    {
+        $inline = ['a', 'abbr', 'b', 'code', 'del', 'em', 'i', 'kbd', 'mark', 's', 'small', 'span', 'strong', 'sub', 'sup', 'u'];
+        $paragraph = ['type' => 'paragraph', 'content' => []];
+
+        foreach ($parent->childNodes as $node) {
+            if ($node instanceof \Dom\Text) {
+                $text = (string) preg_replace('/\s+/u', ' ', (string) $node->textContent);
+                $last = array_key_last($blocks);
+                if ($blocks[$last]['content'] === []) {
+                    $text = ltrim($text);
+                }
+                if ($text !== '') {
+                    $blocks[$last]['content'][] = self::text($text, []);
+                }
+
+                continue;
+            }
+            if (! $node instanceof \Dom\Element || in_array($node->localName, ['script', 'style', 'template'], true)) {
+                continue;
+            }
+            if ($node->localName === 'img') {
+                $blocks[] = ['type' => 'image', 'attrs' => [
+                    'src' => (string) $node->getAttribute('src'),
+                    'alt' => (string) $node->getAttribute('alt'),
+                ]];
+                $blocks[] = $paragraph;
+
+                continue;
+            }
+            if (in_array($node->localName, $inline, true)) {
+                self::htmlChildren($node, $blocks);
+
+                continue;
+            }
+            $blocks[] = $paragraph;
+            self::htmlChildren($node, $blocks);
+            $blocks[] = $paragraph;
+        }
     }
 
     /**
