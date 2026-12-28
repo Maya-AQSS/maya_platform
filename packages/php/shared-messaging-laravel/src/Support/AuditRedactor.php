@@ -16,7 +16,7 @@ final class AuditRedactor
 
     /**
      * Returns a copy of $payload with the listed keys replaced by '[REDACTED]'.
-     * Operates recursively on nested arrays.
+     * Operates recursively on nested arrays and on JSON strings (a raw `json` column).
      *
      * @param  array<string, mixed>|null  $payload
      * @param  list<string>               $sensitiveKeys  case-insensitive field names
@@ -28,27 +28,46 @@ final class AuditRedactor
             return $payload;
         }
 
-        $lowerKeys = array_map('strtolower', $sensitiveKeys);
-        return self::redactRecursive($payload, $lowerKeys);
+        return self::redactValue($payload, array_map('strtolower', $sensitiveKeys));
     }
 
     /**
-     * @param  array<string, mixed>  $data
-     * @param  list<string>          $lowerKeys
-     * @return array<string, mixed>
+     * @param  list<string>  $lowerKeys
      */
-    private static function redactRecursive(array $data, array $lowerKeys): array
+    private static function redactValue(mixed $value, array $lowerKeys): mixed
     {
-        $result = [];
-        foreach ($data as $key => $value) {
-            if (in_array(strtolower((string) $key), $lowerKeys, true)) {
-                $result[$key] = self::REDACTED;
-            } elseif (is_array($value)) {
-                $result[$key] = self::redactRecursive($value, $lowerKeys);
-            } else {
-                $result[$key] = $value;
-            }
+        if (is_string($value)) {
+            return self::redactJson($value, $lowerKeys);
         }
-        return $result;
+
+        if (! is_array($value) && ! $value instanceof \stdClass) {
+            return $value;
+        }
+
+        $result = [];
+        foreach ((array) $value as $key => $item) {
+            $result[$key] = in_array(strtolower((string) $key), $lowerKeys, true)
+                ? self::REDACTED
+                : self::redactValue($item, $lowerKeys);
+        }
+
+        return is_array($value) ? $result : (object) $result;
+    }
+
+    /**
+     * @param  list<string>  $lowerKeys
+     */
+    private static function redactJson(string $value, array $lowerKeys): string
+    {
+        if (! in_array(ltrim($value)[0] ?? '', ['{', '['], true)) {
+            return $value;
+        }
+
+        $decoded = json_decode($value);
+        $redacted = self::redactValue($decoded, $lowerKeys);
+
+        return serialize($redacted) === serialize($decoded)
+            ? $value
+            : json_encode($redacted, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR);
     }
 }

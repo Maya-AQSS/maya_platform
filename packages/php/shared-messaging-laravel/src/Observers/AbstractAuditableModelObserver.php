@@ -34,6 +34,12 @@ abstract class AbstractAuditableModelObserver
 {
     use NormalizesAuditTemporalPayload;
 
+    /** Campos que se ocultan siempre, además de los que declare cada modelo. */
+    private const SENSITIVE_KEYS = [
+        'password', 'remember_token', 'token', 'access_token', 'refresh_token',
+        'secret', 'client_secret', 'api_key', 'private_key',
+    ];
+
     public function __construct(
         protected readonly AuditPublisher $publisher,
     ) {}
@@ -67,8 +73,9 @@ abstract class AbstractAuditableModelObserver
     abstract protected function auditTemporalKeys(): array;
 
     /**
-     * Field names whose values must be redacted before publishing.
-     * Override in concrete observers to protect sensitive attributes.
+     * Extra field names whose values must be redacted before publishing. Always
+     * redacted, without declaring them here: {@see self::SENSITIVE_KEYS}, the
+     * model's `$hidden` and its `encrypted` and `hashed` attributes.
      *
      * @return list<string>
      */
@@ -93,12 +100,14 @@ abstract class AbstractAuditableModelObserver
     protected function auditAfterCreate(string $action, Model $model): void
     {
         $actorUserId = $this->resolveAuditUserId($model);
+        // Antes del commit: el modelo puede cambiar otra vez en la misma transacción.
+        $snapshot = $this->auditSnapshot($model);
 
         $this->afterCommit(fn () => $this->publishAudit(
             $action,
             $model,
             null,
-            $this->auditSnapshot($model),
+            $snapshot,
             $actorUserId,
         ));
     }
@@ -131,12 +140,15 @@ abstract class AbstractAuditableModelObserver
     }
 
     /**
+     * Los dos valores, tal como están en la base de datos: `getChanges()` no aplica
+     * los casts y `getOriginal()` sí (un `json` saldría como array y un `encrypted`, descifrado).
+     *
      * @return array{0: ?array<string, mixed>, 1: ?array<string, mixed>}
      */
     protected function auditUpdateDiff(Model $model): array
     {
-        $previous = array_intersect_key($model->getOriginal(), $model->getChanges());
         $new = $model->getChanges();
+        $previous = array_intersect_key($model->getRawOriginal(), $new);
 
         return [
             $previous !== [] ? $previous : null,
@@ -207,7 +219,12 @@ abstract class AbstractAuditableModelObserver
             return;
         }
 
-        $sensitiveKeys = $this->auditSensitiveKeys();
+        $sensitiveKeys = [
+            ...self::SENSITIVE_KEYS,
+            ...$model->getHidden(),
+            ...array_keys(preg_grep('/encrypted|hashed/i', $model->getCasts())),
+            ...$this->auditSensitiveKeys(),
+        ];
 
         $this->publisher->publish(
             applicationSlug: $this->messagingAppSlug(),
