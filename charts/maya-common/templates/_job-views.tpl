@@ -7,9 +7,10 @@
   No pre-install, por lo mismo que `migrate` (0.2.1): en la primera instalación la ServiceAccount
   con la que se autentica el Vault Agent todavía no existe.
 
-  Es el único pod que recibe views.passwordKey (MAYA_APPS_VIEWS_PASSWORD): el resto de pods se
-  renderizan sin esa clave (maya-common.vaultAnnotations). Una transacción: si falla, no cambia
-  ninguna vista y el despliegue se para antes de migrar.
+  Es el único pod que recibe views.passwordKey (MAYA_APPS_VIEWS_PASSWORD): el resto se renderizan
+  sin esa clave con Vault (maya-common.vaultAnnotations) y con ella vacía sin Vault
+  (maya-common.hideViewsPassword). Una transacción: si falla, no cambia ninguna vista y el
+  despliegue se para antes de migrar.
 
   NetworkPolicy propia, también hook y con peso menor que el Job: en un pre-upgrade todavía manda la
   NetworkPolicy de la versión anterior, así que la salida hacia el PostgreSQL de Odoo no puede
@@ -106,6 +107,13 @@ spec:
             {{- toYaml .Values.views.args | nindent 12 }}
           env:
             {{- include "maya-common.envInline" . | nindent 12 }}
+            {{- if and (not .Values.vault.enabled) .Values.views.secretName }}
+            - name: {{ .Values.views.passwordKey }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.views.secretName }}
+                  key: {{ .Values.views.passwordKey }}
+            {{- end }}
           {{- if not .Values.vault.enabled }}
           envFrom:
             - secretRef:
