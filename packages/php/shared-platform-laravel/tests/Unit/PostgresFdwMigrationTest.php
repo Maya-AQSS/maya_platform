@@ -11,7 +11,7 @@ use Tests\Support\UsesPostgres;
 
 uses(UsesPostgres::class);
 
-afterEach(fn () => File::deleteDirectories(sys_get_temp_dir().'/l13-fdw'));
+afterEach(fn () => File::deleteDirectory(sys_get_temp_dir().'/l13-fdw'));
 
 /** Migración en un directorio temporal, para ejecutarla con el `migrate` de Laravel. */
 function migrationPath(string $up): string
