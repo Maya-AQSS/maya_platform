@@ -378,6 +378,9 @@ final class TiptapHtmlRenderer
             } elseif ($type === 'image') {
                 // Un `<figure>` no puede ir dentro de un párrafo.
                 $out .= $this->renderImage(['caption' => ''] + (array) ($node['attrs'] ?? []));
+            } else {
+                // Un elemento desconocido no se pinta, pero el texto que lleva sí.
+                $out .= $this->renderInline((array) ($node['content'] ?? []));
             }
         }
 
@@ -568,6 +571,6 @@ final class TiptapHtmlRenderer
      */
     private static function escape(string $value): string
     {
-        return htmlspecialchars($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
     }
 }

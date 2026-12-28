@@ -765,6 +765,19 @@ final class TiptapHtmlRendererTest extends TestCase
         $this->assertSame('<p>antes <a href="https://ejemplo.test/a.png">foto</a> después</p>', $html);
     }
 
+    public function test_24_unknown_inline_content_and_invalid_utf8_keep_their_text(): void
+    {
+        $html = self::render(['type' => 'doc', 'content' => [[
+            'type' => 'paragraph',
+            'content' => [
+                ['type' => 'nota', 'content' => [['type' => 'text', 'text' => 'dentro ']]],
+                ['type' => 'text', 'text' => "roto \xB1 fin"],
+            ],
+        ]]]);
+
+        $this->assertSame("<p>dentro roto \u{FFFD} fin</p>", $html);
+    }
+
     // ─── test_25: ordered list start ────────────────────────────────────────
 
     public function test_25_ordered_list_keeps_its_start(): void
