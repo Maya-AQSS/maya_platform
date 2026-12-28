@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Broadcast;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Maya\Platform\Support\RegistersFdwBootstrap;
@@ -74,6 +78,51 @@ it('uses provided viaRequest resolver instead of default', function (): void {
     RegistersFdwBootstrap::register(realServiceProvider(), [
         'viaRequestResolver' => $customResolver,
     ]);
+});
+
+/** GET a una ruta con el guard jwt-token y $jwtUser en la petición, como lo deja JwtMiddleware. */
+function whoAmI(mixed $jwtUser): Illuminate\Testing\TestResponse
+{
+    config(['auth.guards.api' => ['driver' => 'jwt-token'], 'broadcasting.default' => 'null']);
+    app()->bind('maya.user_model', fn (): string => BootstrapUser::class);
+    RegistersFdwBootstrap::register(realServiceProvider());
+
+    Route::aliasMiddleware('con_perfil', fn ($request, $next) => $next(tap(
+        $request,
+        fn () => $request->attributes->set('jwt_user', $jwtUser),
+    )));
+    Route::get('/quien', fn () => ['id' => request()->user('api')->getKey()])->middleware(['con_perfil', 'auth:api']);
+
+    return test()->getJson('/quien');
+}
+
+class BootstrapUser extends Illuminate\Foundation\Auth\User
+{
+    protected $table = 'users';
+
+    public $incrementing = false;
+
+    protected $keyType = 'string';
+}
+
+it('resuelve el usuario del token en el guard, y da 401 si no existe', function (mixed $jwtUser, int $status): void {
+    Schema::create('users', fn ($table) => $table->string('id'));
+    DB::table('users')->insert(['id' => 'u1']);
+
+    whoAmI($jwtUser)->assertStatus($status);
+})->with([
+    'existe' => [['id' => 'u1'], 200],
+    'no existe' => [['id' => 'otro'], 401],
+    'sin id' => [['id' => ''], 401],
+    'sin jwt_user' => [null, 401],
+]);
+
+it('da 503, no 401, si la base de datos no responde al buscar el usuario', function (): void {
+    Exceptions::fake();
+
+    whoAmI(['id' => 'u1'])->assertStatus(503)->assertHeader('Retry-After', '5');
+
+    Exceptions::assertReported(Illuminate\Database\QueryException::class);
 });
 
 it('loads profile migrations through a real provider whose loadMigrationsFrom is protected', function (): void {

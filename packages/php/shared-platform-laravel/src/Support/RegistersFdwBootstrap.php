@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\URL;
 use Maya\Platform\Console\Commands\WipeWithFdwTeardown;
+use PDOException;
+use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
 
 /**
  * Helper estático que parametriza el bloque repetido de AppServiceProvider::boot()
@@ -85,17 +87,22 @@ final class RegistersFdwBootstrap
                 return null;
             }
 
-            // Intenta resolver via User model si existe en el contenedor;
-            // si la app no tiene modelo User, devuelve null de forma segura.
-            try {
-                /** @var class-string<\Illuminate\Database\Eloquent\Model>|null $userModel */
-                $userModel = app()->bound('maya.user_model')
-                    ? app('maya.user_model')
-                    : (class_exists(\App\Models\User::class) ? \App\Models\User::class : null);
+            /** @var class-string<\Illuminate\Database\Eloquent\Model>|null $userModel */
+            $userModel = app()->bound('maya.user_model')
+                ? app('maya.user_model')
+                : (class_exists(\App\Models\User::class) ? \App\Models\User::class : null);
 
-                return $userModel ? $userModel::query()->find($profile['id']) : null;
-            } catch (\Throwable) {
+            if ($userModel === null) {
                 return null;
+            }
+
+            try {
+                return $userModel::query()->find($profile['id']);
+            } catch (PDOException $e) {
+                // Un null sería un 401: el frontend cerraría la sesión porque no responde la BD.
+                report($e);
+
+                throw new ServiceUnavailableHttpException(5, 'User lookup unavailable', $e);
             }
         };
 
