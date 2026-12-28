@@ -40,7 +40,7 @@ class RabbitMQPublisher implements MessagePublisher
 
         $channel = $this->factory->getPublisherChannel($this->publisherConfirm);
 
-        $body = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        $body = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
 
         $messageProperties = array_merge([
             'content_type'  => 'application/json',

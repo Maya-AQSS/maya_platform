@@ -36,12 +36,21 @@ class RetryAmqpPublishJob implements ShouldQueue
 
     public array $backoff = [30, 60, 120, 300, 600];
 
+    private readonly array $payload;
+
     public function __construct(
         private readonly string $exchange,
         private readonly string $routingKey,
-        private readonly array $payload,
+        array $payload,
         private readonly array $properties = [],
     ) {
+        // La cola guarda el job como JSON y rechaza el texto que no sea UTF-8 (un User-Agent, p. ej.):
+        // se sustituye igual que al publicar. Decodificar como objetos conserva `{}` frente a `[]`.
+        $this->payload = (array) json_decode(
+            json_encode($payload, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR),
+            flags: JSON_THROW_ON_ERROR,
+        );
+
         $connection = self::resolveConnection();
 
         if ($connection !== null) {
