@@ -2,10 +2,16 @@
 
 declare(strict_types=1);
 
+use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
+use Maya\Messaging\Contracts\MessagePublisher;
 use Maya\Messaging\Exceptions\BrokerUnavailableException;
+use Maya\Messaging\Jobs\RetryAmqpPublishJob;
 use Maya\Messaging\Publishers\RabbitMQPublisher;
 use Maya\Messaging\Support\AmqpConnectionFactory;
+use Monolog\Handler\TestHandler;
 use PhpAmqpLib\Exception\AMQPIOException;
 use PhpAmqpLib\Exception\AMQPProtocolChannelException;
 use PhpAmqpLib\Exception\AMQPTimeoutException;
@@ -130,6 +136,61 @@ it('abre otro canal si el broker cerró el anterior', function (): void {
 
     $broker->next();
     expect($broker->next()['exchange'])->toBe('maya.logs');
+});
+
+// ─── Confirmaciones ──────────────────────────────────────────────────────
+
+/** Como en una petición web, donde no se espera la confirmación antes de responder. */
+function comoPeticionWeb(): void
+{
+    (new ReflectionProperty(Application::class, 'isRunningInConsole'))->setValue(app(), false);
+}
+
+it('en consola, un mensaje rechazado por el broker es un fallo', function (): void {
+    $broker = new FakeBroker('nack', 'ack');
+    $publicador = new RabbitMQPublisher(conexion($broker->port), 'app', publisherConfirm: true);
+
+    expect(fn () => $publicador->publish('maya.audit', 'a.b.c', []))->toThrow(RuntimeException::class, 'nack');
+    $publicador->publish('maya.audit', 'a.b.c', []);
+});
+
+it('en una petición web reintenta lo que el broker no confirma, después de responder', function (string $respuesta): void {
+    Queue::fake();
+    comoPeticionWeb();
+    $broker = new FakeBroker('ack', $respuesta);
+    $publicador = new RabbitMQPublisher(conexion($broker->port), 'app', publisherConfirm: true);
+
+    $publicador->publish('maya.audit', 'a.b.confirmado', ['n' => 1]);
+    $publicador->publish('maya.audit', 'a.b.perdido', ['n' => 2]);
+    Queue::assertNothingPushed();
+
+    app()->terminate();
+
+    Queue::assertPushed(RetryAmqpPublishJob::class, 1);
+    $broker->next();
+    $perdido = $broker->next();
+    $reintento = null;
+    $otro = Mockery::mock(MessagePublisher::class);
+    $otro->shouldReceive('publish')->andReturnUsing(function (...$args) use (&$reintento): void {
+        $reintento = $args;
+    });
+    Queue::pushed(RetryAmqpPublishJob::class)->first()->handle($otro);
+
+    expect($reintento)->toBe(['maya.audit', 'a.b.perdido', ['n' => 2], ['message_id' => $perdido['message_id']]]);
+})->with(['rechazado' => 'nack', 'canal cerrado' => '404', 'conexión cortada' => 'drop']);
+
+it('en una petición web, un log sin confirmar va al log local y no a la cola', function (): void {
+    Queue::fake();
+    comoPeticionWeb();
+    config(['logging.default' => 'memoria', 'logging.channels.memoria' => ['driver' => 'monolog', 'handler' => TestHandler::class]]);
+    $broker = new FakeBroker('nack');
+
+    (new RabbitMQPublisher(conexion($broker->port), 'app', publisherConfirm: true))->publish('maya.logs', 'app.high', ['message' => 'fallo']);
+    app()->terminate();
+
+    $registros = Log::channel('memoria')->getLogger()->getHandlers()[0]->getRecords();
+    expect($registros)->toHaveCount(1)->and($registros[0]->context['log'])->toBe(['message' => 'fallo']);
+    Queue::assertNothingPushed();
 });
 
 it('publica por una conexión distinta de la del consumidor', function (): void {

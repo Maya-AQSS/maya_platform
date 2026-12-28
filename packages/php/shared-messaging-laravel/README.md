@@ -54,6 +54,7 @@ When RabbitMQ is unavailable, `RetryAmqpPublishJob` buffers failed publishes usi
   - Your app's default queue in production (typically Redis)
 - **Retry policy**: 5 attempts, waiting 30, 60, 120 and 300 s in between (8.5 min); then `failed_jobs`
 - **Duplicates**: every attempt carries the same `message_id`, so consumers drop repeated messages
+- **Publisher confirms** (`MAYA_MESSAGING_CONFIRM`): in console a nack counts as a failed publish. In web requests, confirms are checked after the response is sent and unconfirmed messages are retried
 - **Excluded**: `LogPublisher` (high volume). Logs that cannot be published go to `messaging.logging.fallback_channel`; by default, the app's default channel without its RabbitMQ channels
 
 Configure in `config/messaging.php`:
