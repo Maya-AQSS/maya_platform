@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Maya\Messaging\Contracts\MessagePublisher;
 use Maya\Messaging\Observers\AbstractAuditableModelObserver;
 use Maya\Messaging\Publishers\AuditPublisher;
+use Monolog\Handler\TestHandler;
 
 class ExpedienteDePrueba extends Model
 {
@@ -48,6 +50,20 @@ class ExpedienteDePruebaObserver extends AbstractAuditableModelObserver
     protected function resolveAuditUserId(Model $model): string
     {
         return 'u1';
+    }
+
+    protected function auditSnapshot(Model $model): ?array
+    {
+        return $model->estado === 'ilegible' && ! $model->exists
+            ? throw new RuntimeException('Odoo caído')
+            : parent::auditSnapshot($model);
+    }
+
+    protected function auditEntityId(Model $model): string
+    {
+        return $model->estado === 'sin entidad'
+            ? throw new RuntimeException('Odoo caído')
+            : parent::auditEntityId($model);
     }
 
     public function created(Model $model): void
@@ -151,6 +167,30 @@ it('el evento de creación lleva el estado inicial aunque cambie en la misma tra
     expect($this->eventos[0]['new_value']['estado'])->toBe('borrador')
         ->and($this->eventos[1]['previous_value']['estado'])->toBe('borrador')
         ->and($this->eventos[1]['new_value']['estado'])->toBe('publicado');
+});
+
+it('no borra lo que no se puede auditar', function (): void {
+    $expediente = ExpedienteDePrueba::create(['estado' => 'ilegible']);
+
+    expect(fn () => DB::transaction(fn () => $expediente->delete()))->toThrow(RuntimeException::class, 'Odoo caído')
+        ->and(ExpedienteDePrueba::count())->toBe(1);
+});
+
+it('un registro que no se puede auditar queda en el log y no arrastra a los demás', function (): void {
+    config(['logging.default' => 'memoria', 'logging.channels.memoria' => ['driver' => 'monolog', 'handler' => TestHandler::class]]);
+
+    DB::transaction(function (): void {
+        ExpedienteDePrueba::create(['estado' => 'sin entidad']);
+        ExpedienteDePrueba::create(['estado' => 'borrador']);
+    });
+
+    expect(array_column($this->eventos, 'entity_id'))->toBe(['2']);
+    $avisos = Log::channel('memoria')->getLogger()->getHandlers()[0]->getRecords();
+    expect($avisos)->toHaveCount(1)
+        ->and($avisos[0]->level->getName())->toBe('CRITICAL')
+        ->and($avisos[0]->context)->toBe([
+            'model' => ExpedienteDePrueba::class, 'key' => ['id' => 1], 'action' => 'created', 'user_id' => 'u1', 'error' => 'Odoo caído',
+        ]);
 });
 
 it('no publica lo que se deshace', function (): void {

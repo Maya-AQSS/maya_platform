@@ -6,9 +6,12 @@ namespace Maya\Messaging\Observers;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Maya\Messaging\Observers\Concerns\NormalizesAuditTemporalPayload;
 use Maya\Messaging\Publishers\AuditPublisher;
 use Maya\Messaging\Support\AuditRedactor;
+use Maya\Messaging\Support\DatabaseError;
+use Throwable;
 
 /**
  * Plantilla CRUD → maya.audit para modelos del panel admin.
@@ -129,11 +132,13 @@ abstract class AbstractAuditableModelObserver
     protected function auditAfterDelete(string $action, Model $model): void
     {
         $actorUserId = $this->resolveAuditUserId($model);
+        // Antes del commit: si no se puede leer, el borrado se deshace en vez de quedar sin auditar.
+        $snapshot = $this->auditSnapshot($model);
 
         $this->afterCommit(fn () => $this->publishAudit(
             $action,
             $model,
-            $this->auditSnapshot($model),
+            $snapshot,
             null,
             $actorUserId,
         ));
@@ -205,6 +210,9 @@ abstract class AbstractAuditableModelObserver
     }
 
     /**
+     * No lanza: el cambio ya está guardado, y una excepción aquí dejaría también sin auditar los
+     * demás de la misma transacción.
+     *
      * @param  array<string, mixed>|null  $previousValue
      * @param  array<string, mixed>|null  $newValue
      */
@@ -219,27 +227,37 @@ abstract class AbstractAuditableModelObserver
             return;
         }
 
-        $sensitiveKeys = [
-            ...self::SENSITIVE_KEYS,
-            ...$model->getHidden(),
-            ...array_keys(preg_grep('/encrypted|hashed/i', $model->getCasts())),
-            ...$this->auditSensitiveKeys(),
-        ];
+        try {
+            $sensitiveKeys = [
+                ...self::SENSITIVE_KEYS,
+                ...$model->getHidden(),
+                ...array_keys(preg_grep('/encrypted|hashed/i', $model->getCasts())),
+                ...$this->auditSensitiveKeys(),
+            ];
 
-        $this->publisher->publish(
-            applicationSlug: $this->messagingAppSlug(),
-            entityType: $this->auditEntityType(),
-            entityId: $this->auditEntityId($model),
-            action: $action,
-            userId: $actorUserId ?? $this->resolveAuditUserId($model),
-            previousValue: $this->normalizeAuditTemporalPayload(
-                AuditRedactor::redact($previousValue, $sensitiveKeys),
-                $this->auditTemporalKeys()
-            ),
-            newValue: $this->normalizeAuditTemporalPayload(
-                AuditRedactor::redact($newValue, $sensitiveKeys),
-                $this->auditTemporalKeys()
-            ),
-        );
+            $this->publisher->publish(
+                applicationSlug: $this->messagingAppSlug(),
+                entityType: $this->auditEntityType(),
+                entityId: $this->auditEntityId($model),
+                action: $action,
+                userId: $actorUserId ?? $this->resolveAuditUserId($model),
+                previousValue: $this->normalizeAuditTemporalPayload(
+                    AuditRedactor::redact($previousValue, $sensitiveKeys),
+                    $this->auditTemporalKeys()
+                ),
+                newValue: $this->normalizeAuditTemporalPayload(
+                    AuditRedactor::redact($newValue, $sensitiveKeys),
+                    $this->auditTemporalKeys()
+                ),
+            );
+        } catch (Throwable $e) {
+            Log::critical('audit.event_lost', [
+                'model'   => $model::class,
+                'key'     => $model->only((array) $model->getKeyName()),
+                'action'  => $action,
+                'user_id' => $actorUserId,
+                'error'   => DatabaseError::messageWithoutValues($e),
+            ]);
+        }
     }
 }
