@@ -116,10 +116,13 @@ class JwtMiddleware
 
     private function isFirstInAMinute(string $failure): bool
     {
+        $key = 'jwt_failure:'.sha1($failure);
+
         try {
-            return Cache::add('jwt_failure:'.sha1($failure), 1, 60);
+            return Cache::add($key, 1, 60);
         } catch (\Throwable) {
-            return true;
+            // Sin la caché común, el límite pasa a los ficheros de este pod.
+            return rescue(fn (): bool => Cache::store('file')->add($key, 1, 60), true, false);
         }
     }
 

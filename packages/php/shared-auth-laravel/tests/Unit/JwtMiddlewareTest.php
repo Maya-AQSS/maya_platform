@@ -210,6 +210,15 @@ it('avisa una vez por minuto de cada motivo y cada IP', function () {
     expect(failureLevels($malformed)[0])->toBe('warning');
 });
 
+it('avisa una vez por minuto aunque la caché esté caída', function () {
+    Cache::extend('caida', fn () => throw new RuntimeException('Connection refused'));
+    config(['cache.default' => 'caida', 'cache.stores.caida' => ['driver' => 'caida']]);
+    Cache::store('file')->flush();
+    $malformed = makeRequest('x');
+
+    expect(failureLevels($malformed, $malformed, $malformed))->toBe(['warning', 'info', 'info']);
+});
+
 it('avisa siempre si la caché no permite contar', function () {
     Cache::shouldReceive('add')->andThrow(new RuntimeException('Redis caído'));
 
