@@ -653,4 +653,22 @@ final class TiptapHtmlRendererTest extends TestCase
             $this->assertStringContainsString('href="'.$escaped.'"', $html, "URL $url should be preserved");
         }
     }
+
+    // ─── test_23: iframe ────────────────────────────────────────────────────
+
+    public function test_23_iframe_only_https_and_isolated(): void
+    {
+        $iframe = fn (string $src): string => self::render([
+            'type' => 'doc',
+            'content' => [['type' => 'iframe', 'attrs' => ['src' => $src, 'title' => 'Vídeo']]],
+        ]);
+
+        $html = $iframe('https://www.youtube.com/embed/abc');
+        $this->assertStringContainsString('src="https://www.youtube.com/embed/abc" title="Vídeo"', $html);
+        $this->assertStringContainsString('sandbox="allow-scripts"', $html);
+
+        foreach (['', 'javascript:alert(1)', 'data:text/html,x', 'http://ejemplo.test/', '/ruta', '//ejemplo.test/'] as $src) {
+            $this->assertSame('', $iframe($src), "«{$src}» no debe pintar un iframe");
+        }
+    }
 }

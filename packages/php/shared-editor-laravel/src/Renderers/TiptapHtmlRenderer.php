@@ -259,18 +259,21 @@ final class TiptapHtmlRenderer
     }
 
     /**
+     * Solo `https:`, y sin `allow-same-origin`: junto a `allow-scripts` anularía
+     * el aislamiento del `sandbox`.
+     *
      * @param  array<string, mixed>  $attrs
      */
     private static function renderIframe(array $attrs): string
     {
-        $src = (string) ($attrs['src'] ?? '');
-        if ($src === '') {
+        $src = trim((string) ($attrs['src'] ?? ''));
+        if (preg_match('/^https:\/\//i', $src) !== 1) {
             return '';
         }
         $title = (string) ($attrs['title'] ?? '');
         $titleAttr = $title !== '' ? ' title="'.self::escape($title).'"' : '';
 
-        return '<iframe src="'.self::escape($src).'"'.$titleAttr.' sandbox="allow-scripts allow-same-origin" loading="lazy"></iframe>';
+        return '<iframe src="'.self::escape($src).'"'.$titleAttr.' sandbox="allow-scripts" loading="lazy"></iframe>';
     }
 
     /**
