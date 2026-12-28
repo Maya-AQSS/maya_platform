@@ -14,8 +14,12 @@ return [
         'password' => env('RABBITMQ_PASSWORD'),
         'vhost'    => env('RABBITMQ_VHOST', '/'),
         'heartbeat'        => (int) env('RABBITMQ_HEARTBEAT', 60),
-        'connection_timeout' => (float) env('RABBITMQ_CONNECTION_TIMEOUT', 3.0),
+        // Límite para abrir la conexión: es lo que espera una petición web si el broker no responde.
+        'connection_timeout' => (float) env('RABBITMQ_CONNECTION_TIMEOUT', 1.0),
         'read_write_timeout' => (float) env('RABBITMQ_RW_TIMEOUT', 3.0),
+        // Segundos sin volver a intentar publicar tras un fallo de conexión; mientras, los mensajes
+        // van a la cola de reintentos y los logs, al log local. 0 = intentarlo siempre.
+        'cooldown' => (int) env('RABBITMQ_COOLDOWN', 10),
     ],
 
     'exchanges' => [
