@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use Maya\Http\Exceptions\JsonExceptionRenderer;
@@ -37,6 +39,19 @@ beforeEach(function (): void {
     );
 });
 
+enum RutaEstado: string
+{
+    case Abierto = 'abierto';
+}
+
+class MiddlewareConRespuestaPropia
+{
+    public function handle(): never
+    {
+        throw new HttpResponseException(response()->json(['message' => 'más despacio'], 429, ['Retry-After' => 15]));
+    }
+}
+
 // Helper: define a route under api/* that throws the given exception
 function apiRoute(string $path, \Closure $thrower): void
 {
@@ -57,6 +72,12 @@ it('returns 422 with errors for ValidationException', function (): void {
     $response->assertStatus(422)
         ->assertJsonStructure(['message', 'errors'])
         ->assertJsonPath('errors.email.0', 'The email field is required.');
+});
+
+it('respeta el estado propio de un ValidationException', function (): void {
+    Route::get('/api/v1/test-conflict', fn () => throw ValidationException::withMessages(['nombre' => 'Ya existe.'])->status(409));
+
+    $this->getJson('/api/v1/test-conflict')->assertStatus(409)->assertJsonPath('errors.nombre.0', 'Ya existe.');
 });
 
 // ─── 401 AuthenticationException ─────────────────────────────────────────────
@@ -99,6 +120,36 @@ it('returns 404 for NotFoundHttpException', function (): void {
         ->assertJsonStructure(['message']);
 });
 
+it('responde 404 sin nombrar la clase cuando falta un modelo', function (): void {
+    config(['app.debug' => false]);
+    Route::get('/api/v1/test-model', fn () => throw (new ModelNotFoundException)->setModel('App\Models\Interno', [7]));
+
+    $this->getJson('/api/v1/test-model')->assertNotFound()->assertExactJson(['message' => 'Not Found']);
+});
+
+it('mantiene el mensaje propio de un ModelNotFoundException', function (): void {
+    config(['app.debug' => false]);
+    Route::get('/api/v1/test-model-msg', fn () => throw new ModelNotFoundException('No hay revisión pendiente'));
+
+    $this->getJson('/api/v1/test-model-msg')->assertNotFound()->assertExactJson(['message' => 'No hay revisión pendiente']);
+});
+
+it('responde 404 sin nombrar el enum cuando la ruta lleva un caso que no existe', function (): void {
+    config(['app.debug' => false]);
+    Route::get('/api/v1/test-enum/{estado}', fn (RutaEstado $estado) => $estado->value)->middleware('api');
+
+    $this->getJson('/api/v1/test-enum/nada')->assertNotFound()->assertExactJson(['message' => 'Not Found']);
+});
+
+// ─── HttpResponseException ───────────────────────────────────────────────────
+
+it('respeta la respuesta de un HttpResponseException lanzado desde un middleware', function (): void {
+    Route::get('/api/v1/test-own-response', fn () => 'ok')->middleware(MiddlewareConRespuestaPropia::class);
+
+    $this->getJson('/api/v1/test-own-response')
+        ->assertStatus(429)->assertHeader('Retry-After', '15')->assertExactJson(['message' => 'más despacio']);
+});
+
 // ─── 405 MethodNotAllowedHttpException ───────────────────────────────────────
 
 it('returns 405 for MethodNotAllowedHttpException', function (): void {
@@ -109,6 +160,7 @@ it('returns 405 for MethodNotAllowedHttpException', function (): void {
     $response = $this->getJson('/api/v1/test-method');
 
     $response->assertStatus(405)
+        ->assertHeader('Allow', 'GET')
         ->assertJsonStructure(['message']);
 });
 
@@ -122,6 +174,7 @@ it('returns 429 for TooManyRequestsHttpException', function (): void {
     $response = $this->getJson('/api/v1/test-throttle');
 
     $response->assertStatus(429)
+        ->assertHeader('Retry-After', '60')
         ->assertJsonStructure(['message']);
 });
 
