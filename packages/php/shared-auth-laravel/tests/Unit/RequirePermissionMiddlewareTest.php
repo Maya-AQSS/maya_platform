@@ -4,6 +4,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Schema;
 use Maya\Auth\Middleware\RequirePermissionMiddleware;
 
 function permRequest(?array $jwtUser): Request
@@ -91,6 +92,23 @@ it('answers the same from the cache without querying again', function (bool $gra
     'granted' => [true, 200],
     'denied' => [false, 403],
 ]);
+
+it('un permiso guardado en la caché no concede otro ni vale para otro usuario', function () {
+    config(['database.default' => 'sqlite', 'database.connections.sqlite' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']]);
+    Schema::create('user_resolved_permissions', function ($table) {
+        $table->string('user_id');
+        $table->string('permission_slug');
+    });
+    DB::table('user_resolved_permissions')->insert(['user_id' => 'user-1', 'permission_slug' => 'dms.view']);
+
+    $status = fn (string $user, string $permission): int => permMiddleware()
+        ->handle(permRequest(['id' => $user]), fn () => response()->json(['ok' => true]), $permission)
+        ->getStatusCode();
+
+    expect($status('user-1', 'dms.view'))->toBe(200)
+        ->and($status('user-1', 'users.admin'))->toBe(403)
+        ->and($status('user-2', 'dms.view'))->toBe(403);
+});
 
 // ─── Avería: ni pasa ni es un 403 ────────────────────────────────────────────
 

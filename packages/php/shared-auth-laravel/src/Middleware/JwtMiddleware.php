@@ -249,7 +249,7 @@ class JwtMiddleware
     }
 
     /**
-     * Construye el perfil del usuario a partir de los claims JWT y lo cachea en Redis (TTL 15 min).
+     * Construye el perfil del usuario a partir de los claims JWT y lo cachea en Redis (TTL 5 min).
      * El perfil se deposita en el atributo 'jwt_user' del request.
      * Auth::user() / $request->user() lo resuelven de forma diferida a través del guard
      * 'api' (jwt-token) registrado en AppServiceProvider::boot().
@@ -262,36 +262,29 @@ class JwtMiddleware
             throw new InvalidTokenException('JWT missing sub claim');
         }
 
-        // Include a hash of security-sensitive claims so a role revocation in Keycloak
-        // causes a cache miss on the next request (instead of serving stale roles for 15 min).
-        // JSON_THROW_ON_ERROR prevents a silent json_encode failure from producing sha1('')
-        // which would make all failing users share the same cache key (identity confusion).
-        $claimHash = substr(sha1(json_encode([
-            $claims['realm_access']['roles'] ?? [],
-            $claims['scope'] ?? '',
-            $claims['email'] ?? '',
-        ], JSON_THROW_ON_ERROR)), 0, 8);
+        $profile = [
+            'id'                  => $claims['sub'],
+            'email'               => $claims['email'] ?? null,
+            'name'                => $claims['name'] ?? null,
+            'first_name'          => $claims['given_name'] ?? null,
+            'last_name'           => $claims['family_name'] ?? null,
+            'username'            => $claims['preferred_username'] ?? $claims['username'] ?? null,
+            'department'          => $claims['department'] ?? $claims['departamento'] ?? null,
+            'organization_id'     => $claims['organization_id'] ?? $claims['org_id'] ?? null,
+            'roles'               => $claims['realm_access']['roles'] ?? [],
+            'locale'              => $claims['locale'] ?? null,
+            'scope'               => $claims['scope'] ?? '',
+            // El contexto académico (study_type_ids/study_ids/module_ids/team_ids) NO
+            // viene del JWT — se resuelve en AcademicDataReader leyendo Odoo vía FDW.
+            // Mantener aquí sólo identidad y permisos de Keycloak.
+        ];
 
-        $cacheKey = "jwt_user:{$userId}:{$claimHash}";
+        // La clave lleva todo el perfil: un cambio en Keycloak (retirar un rol, corregir el
+        // departamento) se ve con el siguiente token y no al caducar la entrada.
+        // JSON_THROW_ON_ERROR: un json_encode fallido daría sha1('') y una clave común.
+        $profileHash = sha1(json_encode($profile, JSON_THROW_ON_ERROR));
 
-        $profile = Cache::remember($cacheKey, 300, function () use ($claims) {
-            return [
-                'id'                  => $claims['sub'],
-                'email'               => $claims['email'] ?? null,
-                'name'                => $claims['name'] ?? null,
-                'first_name'          => $claims['given_name'] ?? null,
-                'last_name'           => $claims['family_name'] ?? null,
-                'username'            => $claims['preferred_username'] ?? $claims['username'] ?? null,
-                'department'          => $claims['department'] ?? $claims['departamento'] ?? null,
-                'organization_id'     => $claims['organization_id'] ?? $claims['org_id'] ?? null,
-                'roles'               => $claims['realm_access']['roles'] ?? [],
-                'locale'              => $claims['locale'] ?? null,
-                'scope'               => $claims['scope'] ?? '',
-                // El contexto académico (study_type_ids/study_ids/module_ids/team_ids) NO
-                // viene del JWT — se resuelve en AcademicDataReader leyendo Odoo vía FDW.
-                // Mantener aquí sólo identidad y permisos de Keycloak.
-            ];
-        });
+        $profile = Cache::remember("jwt_user:{$userId}:{$profileHash}", 300, static fn (): array => $profile);
 
         $request->attributes->set('jwt_user', $profile);
 

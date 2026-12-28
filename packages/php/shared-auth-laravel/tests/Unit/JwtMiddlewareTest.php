@@ -361,6 +361,25 @@ it('deposits the same profile when it is read back from the cache', function () 
     expect($second->attributes->get('jwt_user'))->toBe($first->attributes->get('jwt_user'));
 });
 
+it('refleja en la siguiente petición lo que ha cambiado en el token', function (array $before, array $after, string $field, mixed $expected) {
+    $profile = function (array $claims): array {
+        $request = makeRequest(mintToken($claims));
+        jwtMiddleware()->handle($request, fn ($r) => response()->json(['ok']));
+
+        return $request->attributes->get('jwt_user');
+    };
+
+    $profile($before);
+
+    expect($profile($after)[$field])->toBe($expected);
+})->with([
+    'rol retirado' => [['realm_access' => ['roles' => ['admin']]], ['realm_access' => ['roles' => []]], 'roles', []],
+    'nombre' => [['name' => 'Ana'], ['name' => 'Anna'], 'name', 'Anna'],
+    'departamento' => [['department' => 'FP'], ['department' => 'BACH'], 'department', 'BACH'],
+    'organización' => [['organization_id' => '1'], ['organization_id' => '2'], 'organization_id', '2'],
+    'idioma' => [['locale' => 'es'], ['locale' => 'va'], 'locale', 'va'],
+]);
+
 // ─── Averías: 503, nunca 401 ni acceso ───────────────────────────────────────
 
 /** @return array{0: int, 1: bool} código de respuesta y si la petición ha pasado */
