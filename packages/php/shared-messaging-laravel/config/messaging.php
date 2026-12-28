@@ -1,6 +1,12 @@
 <?php
 
-$auditEnabled = env('MAYA_AUDIT_ENABLED', true);
+// Lo que solo se apaga con un valor explícito (false, 0, off, no): vacío, `null` o mal escrito sigue
+// encendido.
+$unlessDisabled = static function (string $variable): bool {
+    $value = env($variable);
+
+    return $value !== false && ! in_array(strtolower(trim((string) $value)), ['false', '0', 'off', 'no'], true);
+};
 
 return [
 
@@ -44,7 +50,7 @@ return [
     ],
 
     'publish' => [
-        'confirm' => (bool) env('MAYA_MESSAGING_CONFIRM', true),
+        'confirm' => $unlessDisabled('MAYA_MESSAGING_CONFIRM'),
         'mandatory' => (bool) env('MAYA_MESSAGING_MANDATORY', false),
     ],
 
@@ -56,8 +62,7 @@ return [
     ],
 
     // Auditoría de AbstractAuditableModelObserver. En las pruebas de una app se suele desactivar.
-    // Solo se apaga con un valor explícito (false, 0, off, no): vacío o mal escrito, sigue encendida.
-    'audit_enabled' => $auditEnabled === '' || (filter_var($auditEnabled, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? true),
+    'audit_enabled' => $unlessDisabled('MAYA_AUDIT_ENABLED'),
 
     // Zona horaria IANA de `occurred_at` y de las fechas de los payloads de auditoría. null → UTC.
     'audit_timestamp_timezone' => env('MAYA_AUDIT_TIMESTAMP_TIMEZONE'),
