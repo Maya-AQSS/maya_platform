@@ -94,10 +94,13 @@ abstract class AbstractHealthCheckController extends Controller
 
     private function isFirstInAMinute(string $check): bool
     {
+        $key = "health_failure:{$check}";
+
         try {
-            return Cache::add("health_failure:{$check}", 1, 60);
+            return Cache::add($key, 1, 60);
         } catch (Throwable) {
-            return true;
+            // Lo que falla puede ser la propia caché: el límite pasa a los ficheros de este pod.
+            return rescue(fn (): bool => Cache::store('file')->add($key, 1, 60), true, false);
         }
     }
 }

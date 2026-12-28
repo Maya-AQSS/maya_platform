@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\Route;
@@ -101,6 +102,21 @@ it('responde 503 sin enseñar el detalle, que va al log', function (Closure $che
         return new RedisHealthCheck;
     }, 'PING'],
 ]);
+
+it('avisa una vez por minuto aunque lo caído sea la caché', function (): void {
+    Cache::extend('caida', fn () => throw new RuntimeException('Connection refused'));
+    config(['cache.default' => 'caida', 'cache.stores.caida' => ['driver' => 'caida']]);
+    Cache::store('file')->flush();
+    Log::spy();
+    healthRoutes([new TcpHealthCheck('rabbitmq', '127.0.0.1', 1)]);
+
+    foreach (range(1, 3) as $request) {
+        $this->getJson('/health/ready')->assertStatus(503);
+    }
+
+    Log::shouldHaveReceived('log')->withArgs(fn (string $level): bool => $level === 'warning')->once();
+    Log::shouldHaveReceived('log')->withArgs(fn (string $level): bool => $level === 'info')->twice();
+});
 
 it('no comprueba dependencias en /health/live', function (): void {
     healthRoutes([new DatabaseHealthCheck(brokenConnection())]);
