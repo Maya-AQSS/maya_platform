@@ -4,12 +4,12 @@ namespace Maya\Messaging\Jobs;
 
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 use Maya\Messaging\Contracts\MessagePublisher;
+use Maya\Messaging\Support\DatabaseError;
 use Throwable;
 
 /**
@@ -83,8 +83,7 @@ class RetryAmqpPublishJob implements ShouldQueue
                 'routing_key' => $routingKey,
                 'message_id'  => $properties['message_id'] ?? null,
                 ...$context,
-                // El mensaje de QueryException lleva el SQL con el job entero.
-                'error'       => ($e instanceof QueryException ? $e->getPrevious() ?? $e : $e)->getMessage(),
+                'error'       => DatabaseError::messageWithoutValues($e),
             ]);
         }
     }

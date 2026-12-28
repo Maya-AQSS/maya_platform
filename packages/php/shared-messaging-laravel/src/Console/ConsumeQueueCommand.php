@@ -9,6 +9,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Log;
 use Maya\Messaging\Exceptions\UnrecoverableIngestionException;
 use Maya\Messaging\Support\AmqpConsumer;
+use Maya\Messaging\Support\DatabaseError;
 use PhpAmqpLib\Message\AMQPMessage;
 
 /**
@@ -22,8 +23,9 @@ use PhpAmqpLib\Message\AMQPMessage;
  *     Payload is malformed or semantically invalid; retrying would be
  *     pointless and would block the queue.
  *
- *   - {@see QueryException} → log error + rethrow → NACK/retry.
- *     Infrastructure failure; {@see AmqpConsumer} waits and requeues the message.
+ *   - {@see QueryException} → log error + rethrow.
+ *     {@see AmqpConsumer} retries infrastructure failures without holding up the other
+ *     messages; if the database rejects the data itself, the message goes to the DLQ.
  *
  *   - Any other {@see \Throwable} → log error + report() + rethrow.
  *     {@see AmqpConsumer} retries it or, if retrying is pointless, sends it to the DLQ:
@@ -73,7 +75,7 @@ abstract class ConsumeQueueCommand extends Command
      * @param  AMQPMessage           $message  Raw AMQP message (for headers, routing key, etc.).
      *
      * @throws UnrecoverableIngestionException  to trigger ACK/drop.
-     * @throws \Throwable                       to trigger NACK (retry or DLQ).
+     * @throws \Throwable                       to trigger a retry or the DLQ.
      */
     abstract public function ingest(array $payload, AMQPMessage $message): void;
 
@@ -109,13 +111,13 @@ abstract class ConsumeQueueCommand extends Command
                         'payload_keys' => array_keys($payload),
                     ]);
                 } catch (QueryException $e) {
-                    Log::error(static::class . ': infrastructure error, will nack for retry', [
-                        'error' => $e->getMessage(),
+                    Log::error(static::class . ': database error', [
+                        'error' => DatabaseError::messageWithoutValues($e),
                     ]);
                     throw $e;
                 } catch (\Throwable $e) {
-                    Log::error(static::class . ': unexpected error, will nack', [
-                        'error'        => $e->getMessage(),
+                    Log::error(static::class . ': unexpected error', [
+                        'error'        => DatabaseError::messageWithoutValues($e),
                         'payload_keys' => array_keys($payload),
                     ]);
                     report($e);
@@ -138,9 +140,11 @@ abstract class ConsumeQueueCommand extends Command
             return true;
         } catch (\Throwable $e) {
             Log::error(static::class.': flush() falló tras el consume loop', [
-                'error' => $e->getMessage(),
+                'error' => DatabaseError::messageWithoutValues($e),
             ]);
-            report($e);
+            if (! $e instanceof QueryException) {
+                report($e);
+            }
 
             return false;
         }

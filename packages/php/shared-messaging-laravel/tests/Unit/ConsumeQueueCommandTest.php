@@ -11,6 +11,7 @@ use Maya\Messaging\Console\ConsumeQueueCommand;
 use Maya\Messaging\Exceptions\UnrecoverableIngestionException;
 use Maya\Messaging\Support\AmqpConsumer;
 use Mockery as m;
+use Monolog\Handler\TestHandler;
 use PhpAmqpLib\Exception\AMQPConnectionClosedException;
 use PhpAmqpLib\Message\AMQPMessage;
 use Symfony\Component\Console\Input\ArrayInput;
@@ -215,6 +216,23 @@ it('rethrows QueryException so AmqpConsumer NACKs and retries', function (): voi
 
     expect(fn () => $command->handle($consumer))->toThrow(QueryException::class);
 });
+
+it('un fallo de la base de datos no deja en el log los valores del mensaje', function (string $sqlstate, string $mensaje, string $esperado): void {
+    config(['logging.default' => 'memoria', 'logging.channels.memoria' => ['driver' => 'monolog', 'handler' => TestHandler::class]]);
+    $pdo = new PDOException("SQLSTATE[{$sqlstate}]: {$mensaje}");
+    (new ReflectionProperty(Exception::class, 'code'))->setValue($pdo, $sqlstate);
+    $error = new QueryException('pgsql', 'insert into "audits" ("new_value") values (?)', ['99999999R'], $pdo);
+
+    expect(fn () => runCommandWithPayload(makeCommand(ingestException: $error), ['x' => 1]))->toThrow($error);
+
+    $registros = Log::channel('memoria')->getLogger()->getHandlers()[0]->getRecords();
+    expect($registros)->toHaveCount(1)
+        ->and($registros[0]->context['error'])->toBe($esperado);
+})->with([
+    'tabla que no existe' => ['42P01', 'Undefined table: 7 ERROR:  relation "audits" does not exist', 'SQLSTATE[42P01]: Undefined table: 7 ERROR:  relation "audits" does not exist'],
+    'restricción' => ['23505', "Unique violation: 7 ERROR:  duplicate key value violates unique constraint \"u\"\nDETAIL:  Key (dni)=(99999999R) already exists.", 'SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint "u"'],
+    'valor no válido' => ['22P02', 'Invalid text representation: 7 ERROR:  invalid input syntax for type uuid: "99999999R"', 'SQLSTATE[22P02]: Invalid text representation'],
+]);
 
 // ---------------------------------------------------------------------------
 // Tests: unexpected Throwable → report() and rethrow so the message is never lost
