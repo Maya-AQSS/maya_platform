@@ -2,8 +2,12 @@
 
 declare(strict_types=1);
 
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Maya\Platform\Data\ApplicationRefDto;
+use Maya\Platform\Repositories\AbstractFdwRepository;
 use Maya\Platform\Support\CachesFilterOptions;
 
 /**
@@ -17,6 +21,15 @@ class FilterOptionService
     {
         return $this->rememberFilterOptions($key, $ttl, $resolver);
     }
+}
+
+class FilterOptionApplication extends Model
+{
+    protected $table = 'applications';
+
+    public $incrementing = false;
+
+    protected $keyType = 'string';
 }
 
 it('calls Cache::remember with the given key, ttl and resolver', function (): void {
@@ -135,3 +148,38 @@ it('admite los objetos que la app permite en cache.serializable_classes', functi
     'todas' => [true],
     'en la lista' => [[ApplicationRefDto::class]],
 ]);
+
+it('no deja en la caché las opciones que rechaza: al corregir el resolver, vuelve a funcionar', function (): void {
+    $service = new FilterOptionService;
+    expect(fn () => $service->getOptions('filter:rejected', 300, fn () => collect(['DMS'])))->toThrow(LogicException::class);
+
+    expect(Cache::has('filter:rejected'))->toBeFalse()
+        ->and($service->getOptions('filter:rejected', 300, fn () => ['DMS']))->toBe(['DMS']);
+});
+
+it('recalcula la entrada con objetos que dejó una versión anterior', function (): void {
+    Cache::put('filter:old', collect(['Antiguo']), 300);
+
+    expect((new FilterOptionService)->getOptions('filter:old', 300, fn () => ['DMS']))->toBe(['DMS'])
+        ->and(Cache::get('filter:old'))->toBe(['DMS']);
+});
+
+it('guarda lo que da AbstractFdwRepository::pluckForFilter() como indica el ejemplo', function (): void {
+    Schema::create('applications', function ($table): void {
+        $table->string('id');
+        $table->string('name');
+    });
+    DB::table('applications')->insert([['id' => 'b', 'name' => 'Logs'], ['id' => 'a', 'name' => 'DMS']]);
+    $repository = new class extends AbstractFdwRepository
+    {
+        protected function modelClass(): string
+        {
+            return FilterOptionApplication::class;
+        }
+    };
+
+    $options = fn (): array => (new FilterOptionService)
+        ->getOptions('filter:applications', 300, fn (): array => $repository->pluckForFilter()->all());
+
+    expect($options())->toBe(['a' => 'DMS', 'b' => 'Logs'])->and($options())->toBe(['a' => 'DMS', 'b' => 'Logs']);
+});
