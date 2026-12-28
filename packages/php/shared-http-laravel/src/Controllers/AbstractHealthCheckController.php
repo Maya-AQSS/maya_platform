@@ -4,8 +4,10 @@ namespace Maya\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Maya\Http\Health\HealthCheck;
+use Throwable;
 
 /**
  * Controlador base con tres endpoints estándar:
@@ -23,7 +25,8 @@ use Maya\Http\Health\HealthCheck;
  *   protected function readinessChecks(): array { ... }
  *
  * Son endpoints sin autenticación: solo responden el estado de cada check. El
- * `message` de los que fallan (host, usuario, SQL…) va al log.
+ * `message` de los que fallan (host, usuario, SQL…) va al log. Como cualquiera puede llamarlos,
+ * cada check avisa una vez por minuto; las repeticiones se anotan en `info`.
  */
 abstract class AbstractHealthCheckController extends Controller
 {
@@ -73,7 +76,7 @@ abstract class AbstractHealthCheckController extends Controller
             $results[$check->name()] = ['status' => $status];
             if ($status !== 'ok') {
                 $allOk = false;
-                Log::warning('Health check failed', [
+                Log::log($this->isFirstInAMinute($check->name()) ? 'warning' : 'info', 'Health check failed', [
                     'check'  => $check->name(),
                     'detail' => $result['message'] ?? null,
                 ]);
@@ -87,5 +90,14 @@ abstract class AbstractHealthCheckController extends Controller
             ],
             $allOk ? 200 : 503,
         );
+    }
+
+    private function isFirstInAMinute(string $check): bool
+    {
+        try {
+            return Cache::add("health_failure:{$check}", 1, 60);
+        } catch (Throwable) {
+            return true;
+        }
     }
 }

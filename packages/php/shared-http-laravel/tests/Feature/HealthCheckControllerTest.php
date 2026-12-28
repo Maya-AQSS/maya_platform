@@ -80,9 +80,12 @@ it('responde 503 sin enseñar el detalle, que va al log', function (Closure $che
         expect(array_values($response->json('checks')))->toBe([['status' => 'error']]);
     }
 
-    Log::shouldHaveReceived('warning')->twice()->withArgs(
-        fn (string $message, array $context): bool => str_contains($context['detail'], $detail),
-    );
+    // El segundo aviso del mismo minuto no llega al registro central.
+    foreach (['warning', 'info'] as $level) {
+        Log::shouldHaveReceived('log')->withArgs(
+            fn (string $logged, string $message, array $context): bool => $logged === $level && str_contains($context['detail'], $detail),
+        )->once();
+    }
 })->with([
     'base de datos' => [fn () => new DatabaseHealthCheck(brokenConnection()), 'secreta.sqlite'],
     'fdw' => [fn () => new FdwHealthCheck('users_fdw', 'fdw', brokenConnection()), 'secreta.sqlite'],
