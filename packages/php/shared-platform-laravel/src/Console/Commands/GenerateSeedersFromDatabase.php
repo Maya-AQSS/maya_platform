@@ -110,7 +110,11 @@ class GenerateSeedersFromDatabase extends Command
         }
 
         File::deleteDirectory($dir);
-        File::moveDirectory($newDir, $dir);
+        if (! File::moveDirectory($newDir, $dir)) {
+            $this->error("No se pudo escribir en {$dir}: el volcado está en {$newDir}.");
+
+            return self::FAILURE;
+        }
 
         $this->info(sprintf(
             'Generados %d seeders de %d tablas en database/seeders/%s',

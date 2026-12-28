@@ -102,6 +102,14 @@ it('conserva el snapshot anterior si falla al generar el nuevo', function (): vo
         ->and(File::directories($this->databasePath.'/seeders'))->toBe([$this->databasePath.'/seeders/Snapshot']);
 });
 
+it('no dice que ha acabado bien si no puede dejar el volcado en su sitio', function (): void {
+    $this->setUpPostgres();
+    DB::unprepared("CREATE TABLE notas (id int PRIMARY KEY); INSERT INTO notas VALUES (1)");
+    File::partialMock()->shouldReceive('moveDirectory')->once()->andReturnFalse();
+
+    $this->artisan('db:generate-seeders')->expectsOutputToContain('Snapshot.nuevo')->assertExitCode(1);
+});
+
 it('restaura los datos exactos, también con referencias a filas posteriores', function (): void {
     $this->setUpPostgres();
     DB::unprepared(<<<'SQL'
