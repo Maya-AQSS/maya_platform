@@ -10,6 +10,7 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 use Maya\Messaging\Contracts\MessagePublisher;
 use Maya\Messaging\Support\DatabaseError;
+use Maya\Messaging\Support\MessageBody;
 use Throwable;
 
 /**
@@ -47,10 +48,7 @@ class RetryAmqpPublishJob implements ShouldQueue
     ) {
         // La cola guarda el job como JSON y rechaza el texto que no sea UTF-8 (un User-Agent, p. ej.):
         // se sustituye igual que al publicar. Decodificar como objetos conserva `{}` frente a `[]`.
-        $this->payload = (array) json_decode(
-            json_encode($payload, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR),
-            flags: JSON_THROW_ON_ERROR,
-        );
+        $this->payload = (array) json_decode(MessageBody::encode($payload), flags: JSON_THROW_ON_ERROR);
 
         $connection = self::resolveConnection();
 

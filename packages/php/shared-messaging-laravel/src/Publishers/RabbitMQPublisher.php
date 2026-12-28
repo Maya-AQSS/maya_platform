@@ -6,6 +6,7 @@ use Maya\Messaging\Contracts\MessagePublisher;
 use Maya\Messaging\Jobs\RetryAmqpPublishJob;
 use Maya\Messaging\Support\AmqpConnectionFactory;
 use Maya\Messaging\Support\LocalLog;
+use Maya\Messaging\Support\MessageBody;
 use PhpAmqpLib\Channel\AMQPChannel;
 use PhpAmqpLib\Exception\AMQPChannelClosedException;
 use PhpAmqpLib\Exception\AMQPConnectionClosedException;
@@ -62,11 +63,9 @@ class RabbitMQPublisher implements MessagePublisher
             );
         }
 
-        $body = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
-
         $properties += ['message_id' => Uuid::uuid4()->toString()];
 
-        $message = new AMQPMessage($body, array_merge([
+        $message = new AMQPMessage(MessageBody::encode($payload), array_merge([
             'content_type'  => 'application/json',
             'delivery_mode' => AMQPMessage::DELIVERY_MODE_PERSISTENT,
             'timestamp'     => time(),
