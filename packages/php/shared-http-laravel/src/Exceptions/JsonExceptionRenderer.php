@@ -7,6 +7,7 @@ namespace Maya\Http\Exceptions;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Exceptions\BackedEnumCaseNotFoundException;
@@ -89,6 +90,11 @@ final class JsonExceptionRenderer
     {
         $renderMethod = method_exists($exceptions, 'renderable') ? 'renderable' : 'render';
 
+        // Antes de registrarla y de responder: los logs tienen otros lectores que la tabla.
+        if (method_exists($exceptions, 'map')) {
+            $exceptions->map(QueryException::class, self::withoutRowValues(...));
+        }
+
         $exceptions->{$renderMethod}(function (\Throwable $e, Request $request) use ($overrides) {
             if (!$request->expectsJson() && !$request->is('api/*')) {
                 return null;
@@ -104,6 +110,28 @@ final class JsonExceptionRenderer
 
             return response()->json($body, $status, $e instanceof HttpExceptionInterface ? $e->getHeaders() : []);
         });
+    }
+
+    /**
+     * PostgreSQL cita la fila en las líneas que siguen a la primera (DETAIL, CONTEXT). Se quitan de
+     * la propia excepción, para no perder su traza. Los valores de la consulta los oculta la opción
+     * `mask_bindings_in_exception_messages` de la conexión.
+     */
+    private static function withoutRowValues(QueryException $e): QueryException
+    {
+        $driverMessage = $e->getPrevious()?->getMessage() ?? '';
+        $summary = explode("\n", $driverMessage)[0];
+
+        if ($summary !== $driverMessage) {
+            $setMessage = \Closure::bind(static function (\Exception $target, string $message): void {
+                $target->message = $message;
+            }, null, QueryException::class);
+
+            $setMessage($e, str_replace($driverMessage, $summary, $e->getMessage()));
+            $setMessage($e->getPrevious(), $summary);
+        }
+
+        return $e;
     }
 
     /**
