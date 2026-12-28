@@ -10,6 +10,7 @@
     },
     "require": {
         "php": "^8.4",
+        "ext-dom": "*",
         "illuminate/support": "^13.0",
         "league/commonmark": "^2.8"
     },
