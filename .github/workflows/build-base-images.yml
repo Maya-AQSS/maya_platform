@@ -81,6 +81,13 @@ jobs:
           docker run --rm --read-only --tmpfs /tmp:uid=82,gid=82 "$REGISTRY/php-base:$PHP_TAG-$STAMP" exec php -v | head -1
           test "$(docker run --rm "$REGISTRY/php-base:$PHP_TAG-$STAMP" exec id -u)" = "82"
           docker run --rm "$REGISTRY/php-base:$PHP_TAG-pdf-$STAMP" exec weasyprint --version
+          # Sin app: nginx contesta un error, que también tiene que llevar las cabeceras de seguridad.
+          C=$(docker run -d --rm -p 18081:8080 -e MAYA_SKIP_CACHE=1 "$REGISTRY/php-base:$PHP_TAG-$STAMP" api)
+          for _ in $(seq 1 20); do curl -fsS http://127.0.0.1:18081/healthz >/dev/null 2>&1 && break; sleep 1; done
+          curl -s -D /tmp/cabeceras -o /dev/null http://127.0.0.1:18081/
+          grep -qi '^x-content-type-options: nosniff' /tmp/cabeceras
+          grep -qi '^strict-transport-security: ' /tmp/cabeceras
+          docker stop -t 3 "$C" >/dev/null
           C=$(docker run -d --rm --read-only --tmpfs /tmp:uid=101,gid=101 -p 18080:8080 -e MAYA_PUBLIC_SMOKE=ok "$REGISTRY/web-base:$NGINX_TAG-$STAMP")
           for _ in $(seq 1 20); do curl -fsS http://127.0.0.1:18080/healthz >/dev/null 2>&1 && break; sleep 1; done
           curl -fsS http://127.0.0.1:18080/config.js | grep -q '"SMOKE": "ok"'
