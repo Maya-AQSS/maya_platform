@@ -56,6 +56,9 @@ return [
     'logging' => [
         'channel_name' => env('MAYA_MESSAGING_LOG_CHANNEL', 'rabbit'),
         'minimum_level' => env('MAYA_MESSAGING_LOG_LEVEL', 'warning'),
+        // Canal de los avisos de la propia mensajería y de los logs que no se pudieron publicar.
+        // null → el canal por defecto de la app sin los canales que publican en RabbitMQ.
+        'fallback_channel' => env('MAYA_MESSAGING_FALLBACK_LOG_CHANNEL'),
         'map_levels' => [
             'emergency' => 'critical',
             'alert'     => 'critical',
