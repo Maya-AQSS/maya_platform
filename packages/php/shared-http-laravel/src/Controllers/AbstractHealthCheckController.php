@@ -4,6 +4,7 @@ namespace Maya\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\Log;
 use Maya\Http\Health\HealthCheck;
 
 /**
@@ -20,6 +21,9 @@ use Maya\Http\Health\HealthCheck;
  *
  *   // Opcional: subset usado en /ready (por defecto = checks())
  *   protected function readinessChecks(): array { ... }
+ *
+ * Son endpoints sin autenticación: solo responden el estado de cada check. El
+ * `message` de los que fallan (host, usuario, SQL…) va al log.
  */
 abstract class AbstractHealthCheckController extends Controller
 {
@@ -65,9 +69,14 @@ abstract class AbstractHealthCheckController extends Controller
 
         foreach ($checks as $check) {
             $result = $check->check();
-            $results[$check->name()] = $result;
-            if (($result['status'] ?? 'error') !== 'ok') {
+            $status = $result['status'] ?? 'error';
+            $results[$check->name()] = ['status' => $status];
+            if ($status !== 'ok') {
                 $allOk = false;
+                Log::warning('Health check failed', [
+                    'check'  => $check->name(),
+                    'detail' => $result['message'] ?? null,
+                ]);
             }
         }
 
