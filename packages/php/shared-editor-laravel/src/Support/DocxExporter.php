@@ -18,6 +18,9 @@ use RuntimeException;
  * Security:
  *   - XXE: PHP 8 (libxml ≥ 2.9) no carga entidades externas salvo que se pida
  *     con LIBXML_NOENT, y PhpWord no lo pide.
+ *   - Imágenes: solo entran las incrustadas (`data:image/*`). El servidor no
+ *     descarga URL ni lee ficheros; quien quiera sus imágenes en el .docx las
+ *     incrusta antes en el HTML.
  *   - Caller is responsible for the HTML having already been sanitised
  *     (typically by `TiptapHtmlRenderer` + DOMPurify).
  *
@@ -42,17 +45,15 @@ final class DocxExporter
         // Sin escape, un `&` o un `<` en el texto genera un document.xml mal formado.
         $prevEscaping = Settings::isOutputEscapingEnabled();
         Settings::setOutputEscapingEnabled(true);
+        $source = new PhpWordHtml();
 
         try {
             $word = new PhpWord();
             $word->getDocInfo()->setTitle($title);
             $section = $word->addSection();
-            // PhpWord descodifica entidades HTML 4, que no incluye `&apos;`, y el
-            // escape de arriba la escribiría literal en el documento.
-            $html = str_replace('&apos;', '&#039;', $html);
             // PhpWord parses a subset of HTML; CSS is ignored, but inline
             // tags (strong, em, table, ul/ol/li, img, a) are honoured.
-            Html::addHtml($section, $html, false, false);
+            Html::addHtml($section, $source->convert($html), false, false);
             self::allowCellWrap($section);
 
             $writer = IOFactory::createWriter($word, 'Word2007');
@@ -71,6 +72,7 @@ final class DocxExporter
                 @unlink($tmp);
             }
         } finally {
+            $source->deleteImageFiles();
             Settings::setOutputEscapingEnabled($prevEscaping);
             libxml_clear_errors();
             libxml_use_internal_errors($prevLoaderState);
@@ -91,8 +93,6 @@ final class DocxExporter
                         self::allowCellWrap($cell);
                     }
                 }
-            } elseif ($element instanceof AbstractContainer) {
-                self::allowCellWrap($element);
             }
         }
     }
