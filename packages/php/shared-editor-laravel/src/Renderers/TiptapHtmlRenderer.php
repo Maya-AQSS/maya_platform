@@ -24,6 +24,12 @@ namespace Maya\Editor\Renderers;
  */
 final class TiptapHtmlRenderer
 {
+    /** Mismo máximo que la extensión `Indent` del editor. */
+    private const MAX_INDENT = 8;
+
+    /** El editor pinta el resaltado sin color con `<mark>`, amarillo en los navegadores. */
+    private const DEFAULT_HIGHLIGHT = '#ffff00';
+
     /**
      * Render a full ProseMirror doc node.
      *
@@ -364,7 +370,7 @@ final class TiptapHtmlRenderer
                 'code' => $hasCode = true,
                 'link' => $link = (string) ($markAttrs['href'] ?? ''),
                 'textStyle' => $textColor = (string) ($markAttrs['color'] ?? ''),
-                'highlight' => $bgColor = (string) ($markAttrs['color'] ?? ''),
+                'highlight' => $bgColor = (string) ($markAttrs['color'] ?? '') ?: self::DEFAULT_HIGHLIGHT,
                 default => null,
             };
         }
@@ -372,7 +378,7 @@ final class TiptapHtmlRenderer
         if ($textColor !== null && $textColor !== '') {
             $text = '<span style="color:'.self::sanitizeColor($textColor).'">'.$text.'</span>';
         }
-        if ($bgColor !== null && $bgColor !== '') {
+        if ($bgColor !== null) {
             $text = '<span style="background-color:'.self::sanitizeColor($bgColor).'">'.$text.'</span>';
         }
         if ($hasBold) {
@@ -406,7 +412,7 @@ final class TiptapHtmlRenderer
     }
 
     /**
-     * Map node attrs (textColor, backgroundColor, textAlign) to inline CSS.
+     * Map node attrs (textColor, backgroundColor, textAlign, indent) to inline CSS.
      *
      * @param  array<string, mixed>  $attrs
      */
@@ -424,6 +430,10 @@ final class TiptapHtmlRenderer
             if (in_array($align, ['left', 'center', 'right', 'justify'], true)) {
                 $parts[] = 'text-align:'.$align;
             }
+        }
+        $indent = min(self::MAX_INDENT, (int) ($attrs['indent'] ?? 0));
+        if ($indent > 0) {
+            $parts[] = 'margin-left:'.($indent * 2).'em';
         }
 
         return implode(';', $parts);
@@ -472,11 +482,15 @@ final class TiptapHtmlRenderer
     }
 
     /**
-     * Whitelist colors: hex / named / "default" → inherit.
+     * Whitelist colors: hex / rgb() / named; anything else → inherit.
      */
     private static function sanitizeColor(string $value): string
     {
         if (preg_match('/^#[0-9a-fA-F]{3,8}$/', $value) === 1) {
+            return $value;
+        }
+        $channel = '\s*(?:25[0-5]|2[0-4]\d|1?\d?\d)\s*';
+        if (preg_match('/^rgb\('.$channel.','.$channel.','.$channel.'\)$/iD', $value) === 1) {
             return $value;
         }
         $named = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'gray', 'black', 'white'];

@@ -718,4 +718,46 @@ final class TiptapHtmlRendererTest extends TestCase
             'content' => [['type' => 'taskItem', 'content' => [$paragraph('uno'), $paragraph('dos')]]],
         ]]]));
     }
+
+    // ─── test_27: formats the editor offers ─────────────────────────────────
+
+    public function test_27_indent_becomes_margin(): void
+    {
+        $paragraph = fn (mixed $indent): string => self::render(['type' => 'doc', 'content' => [[
+            'type' => 'paragraph',
+            'attrs' => ['indent' => $indent],
+            'content' => [['type' => 'text', 'text' => 'x']],
+        ]]]);
+
+        $this->assertSame('<p style="margin-left:6em">x</p>', $paragraph(3));
+        $this->assertSame('<p style="margin-left:16em">x</p>', $paragraph(99));
+        foreach ([0, -2, null, 'x;color:red'] as $none) {
+            $this->assertSame('<p>x</p>', $paragraph($none));
+        }
+    }
+
+    public function test_28_rgb_colors_are_kept_only_when_well_formed(): void
+    {
+        $color = fn (string $value): string => self::render(['type' => 'doc', 'content' => [[
+            'type' => 'paragraph',
+            'content' => [['type' => 'text', 'text' => 'x', 'marks' => [['type' => 'textStyle', 'attrs' => ['color' => $value]]]]],
+        ]]]);
+
+        $this->assertStringContainsString('color:rgb(255, 0, 12)', $color('rgb(255, 0, 12)'));
+        foreach (['rgb(300, 0, 0)', 'rgb(1, 2)', 'rgb(1, 2, 3); background:url(x)', "rgb(1, 2, 3)\n", 'rgb(var(--x), 0, 0)'] as $bad) {
+            $this->assertStringContainsString('style="color:inherit"', $color($bad));
+        }
+    }
+
+    public function test_29_highlight_without_color_uses_the_default(): void
+    {
+        $highlight = fn (array $mark): string => self::render(['type' => 'doc', 'content' => [[
+            'type' => 'paragraph',
+            'content' => [['type' => 'text', 'text' => 'x', 'marks' => [['type' => 'highlight'] + $mark]]],
+        ]]]);
+
+        $this->assertSame('<p><span style="background-color:#ffff00">x</span></p>', $highlight([]));
+        $this->assertSame('<p><span style="background-color:#ffff00">x</span></p>', $highlight(['attrs' => ['color' => null]]));
+        $this->assertSame('<p><span style="background-color:#aabbcc">x</span></p>', $highlight(['attrs' => ['color' => '#aabbcc']]));
+    }
 }
