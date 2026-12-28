@@ -36,6 +36,19 @@ class AuthErrorResponse
     }
 
     /**
+     * 503 Service Unavailable — the token or the permission could not be checked because a
+     * backend (cache, database, Keycloak) is down. Never means that access was granted.
+     */
+    public static function unavailable(): JsonResponse
+    {
+        return response()->json(
+            ['error' => __('shared-auth::auth.unavailable')],
+            503,
+            ['Retry-After' => '5'],
+        );
+    }
+
+    /**
      * 403 Forbidden — authenticated but lacking required role/permission.
      *
      * The caller may override the message; when omitted, the localized default

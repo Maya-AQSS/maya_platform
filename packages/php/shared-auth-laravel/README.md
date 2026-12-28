@@ -36,9 +36,15 @@ A request passes only with a Keycloak **access token** that meets all of these:
 | Issuer | `iss` equals the configured issuer | `auth.jwt_issuer` |
 | Expiry | `exp` is **required** and must be in the future (also `iat`/`nbf` when present); no clock leeway | — |
 | Token type | `typ` claim is exactly `Bearer` (Keycloak access token). ID tokens (`ID`), refresh tokens (`Refresh`, `Offline`) and tokens without `typ` are rejected | — |
-| Audience | `aud` contains, or `azp` equals, one of the comma-separated values (one per app: its own `client_id`) | `auth.jwt_audience` (required outside `testing`) |
+| Audience | `aud` contains, or `azp` equals, one of the comma-separated values (one per app: its own `client_id`) | `auth.jwt_audience` |
 
-Any failure returns `401` (`WWW-Authenticate: Bearer error="invalid_token"`) and logs `JWT authentication failed`: `info` with `error_code=JWT-EXPIRED` for expired tokens, `warning` with `error_code=JWT-INVALID` for everything else.
+An invalid token returns `401` (`WWW-Authenticate: Bearer error="invalid_token"`) and logs `JWT authentication failed`: `info` with `error_code=JWT-EXPIRED` for expired tokens, `warning` with `error_code=JWT-INVALID` for everything else.
+
+If the token cannot be checked because the cache, the database or Keycloak is down, the response is `503` with `Retry-After` and the exception is reported: access is never granted, and the client can tell an outage from an expired session. `RequirePermissionMiddleware` does the same. A custom `JwksServiceInterface` must throw `InvalidTokenException` for an unknown `kid`; any other exception counts as an outage.
+
+`auth.jwt_audience`, `auth.jwt_issuer` and `auth.jwks_url` are required outside `testing`: without them the middleware throws instead of rejecting every token.
+
+**JWKS cache.** Keys are cached for `auth.jwks_cache_ttl` seconds (3600). A `kid` that is not cached triggers one request to Keycloak, at most every 5 seconds, so a key rotation is picked up in seconds. If Keycloak does not answer, the last good response is used for up to 24 hours. After revoking a key, call `JwksServiceInterface::invalidateCache()`: it also drops that copy.
 
 Tests that mint their own JWTs (instead of bypassing the middleware) must add the `typ: Bearer` and `exp` claims.
 

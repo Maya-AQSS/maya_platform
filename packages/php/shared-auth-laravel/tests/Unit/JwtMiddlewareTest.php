@@ -2,12 +2,14 @@
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Lcobucci\JWT\Configuration;
 use Lcobucci\JWT\Signer\Key\InMemory;
 use Lcobucci\JWT\Signer\Rsa\Sha256;
 use Maya\Auth\Contracts\JwksServiceInterface;
+use Maya\Auth\Exceptions\InvalidTokenException;
 use Maya\Auth\JwksService;
 use Maya\Auth\Middleware\JwtMiddleware;
 
@@ -228,7 +230,7 @@ it('returns 401 for token with unknown kid', function () {
     // Bind a JwksService that always throws — avoids Http::fake stacking issues in beforeEach
     $this->instance(JwksServiceInterface::class, new class implements JwksServiceInterface {
         public function getPublicKey(string $kid): string {
-            throw new \RuntimeException("JWKS key not found for kid: {$kid}");
+            throw new InvalidTokenException("JWKS key not found for kid: {$kid}");
         }
         public function invalidateCache(): void {}
     });
@@ -265,6 +267,21 @@ it('throws RuntimeException in non-testing env when jwt_audience is empty', func
         app()->detectEnvironment(fn () => 'testing');
     }
 });
+
+it('throws in non-testing env when the issuer or the JWKS URL is not configured', function (string $key, string $envName) {
+    config([$key => null]);
+
+    app()->detectEnvironment(fn () => 'production');
+    try {
+        expect(fn () => jwtMiddleware()->handle(makeRequest(loadToken('jwt-valid')), fn ($r) => response()->json(['ok'])))
+            ->toThrow(RuntimeException::class, "{$envName} is not configured");
+    } finally {
+        app()->detectEnvironment(fn () => 'testing');
+    }
+})->with([
+    'issuer' => ['auth.jwt_issuer', 'JWT_ISSUER'],
+    'jwks_url' => ['auth.jwks_url', 'JWKS_URL'],
+]);
 
 it('skips audience check silently in testing env when jwt_audience is empty', function () {
     config(['auth.jwt_audience' => '']);
@@ -343,3 +360,60 @@ it('deposits the same profile when it is read back from the cache', function () 
 
     expect($second->attributes->get('jwt_user'))->toBe($first->attributes->get('jwt_user'));
 });
+
+// ─── Averías: 503, nunca 401 ni acceso ───────────────────────────────────────
+
+/** @return array{0: int, 1: bool} código de respuesta y si la petición ha pasado */
+function handleWithBrokenBackend(string $token): array
+{
+    $passed = false;
+    $response = jwtMiddleware()->handle(makeRequest($token), function () use (&$passed) {
+        $passed = true;
+
+        return response()->json(['ok' => true]);
+    });
+
+    return [$response->getStatusCode(), $passed];
+}
+
+it('responde 503 y lo registra si la caché no responde', function () {
+    Exceptions::fake();
+    $token = mintToken();
+    Cache::shouldReceive('get')->andThrow(new RuntimeException('Connection refused'));
+
+    expect(handleWithBrokenBackend($token))->toBe([503, false]);
+    Exceptions::assertReported(fn (RuntimeException $e) => $e->getMessage() === 'Connection refused');
+});
+
+it('responde 503 si la caché cae después de validar el token', function () {
+    $token = mintToken();
+    $this->mock(JwksServiceInterface::class)->shouldReceive('getPublicKey')
+        ->andReturn(file_get_contents(__DIR__ . '/../Fixtures/test-public.pem'));
+    Cache::shouldReceive('remember')->andThrow(new RuntimeException('Connection refused'));
+
+    expect(handleWithBrokenBackend($token))->toBe([503, false]);
+});
+
+it('responde 503 si no hay forma de obtener las claves de Keycloak', function () {
+    Http::swap(new \Illuminate\Http\Client\Factory());
+    Http::fake(['*' => Http::response(null, 500)]);
+
+    expect(handleWithBrokenBackend(mintToken()))->toBe([503, false]);
+});
+
+it('un token con contenido imposible es un 401, no una avería', function (array $claims) {
+    $encode = fn (array $part): string => rtrim(strtr(base64_encode(json_encode($part)), '+/', '-_'), '=');
+    $token = implode('.', [$encode(['alg' => 'RS256', 'kid' => 'test-key-2026']), $encode($claims), 'firma']);
+
+    expect(handleWithBrokenBackend($token))->toBe([401, false]);
+})->with([
+    'exp que no es fecha' => [['exp' => ['x']]],
+    'clave vacía' => [['' => 1]],
+    'sin claims' => [[]],
+]);
+
+it('un kid que no es texto es un 401', function (mixed $kid) {
+    $header = rtrim(strtr(base64_encode(json_encode(['alg' => 'RS256', 'kid' => $kid])), '+/', '-_'), '=');
+
+    expect(handleWithBrokenBackend("{$header}.e30.firma"))->toBe([401, false]);
+})->with([[['x']], [null], [7]]);

@@ -18,6 +18,8 @@ return [
 
     'forbidden' => 'No tens permís per a realitzar esta acció.',
 
+    'unavailable' => "No es pot comprovar l'accés en este moment. Torna-ho a provar d'ací a uns segons.",
+
     'user_not_found_or_inactive' => 'Empleat no trobat o inactiu.',
 
     'user_not_provisioned' => "L'usuari no està donat d'alta en la base de dades local.",

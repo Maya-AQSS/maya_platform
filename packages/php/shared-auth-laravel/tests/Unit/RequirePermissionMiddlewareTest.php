@@ -3,6 +3,7 @@
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Maya\Auth\Middleware\RequirePermissionMiddleware;
 
 function permRequest(?array $jwtUser): Request
@@ -90,3 +91,27 @@ it('answers the same from the cache without querying again', function (bool $gra
     'granted' => [true, 200],
     'denied' => [false, 403],
 ]);
+
+// ─── Avería: ni pasa ni es un 403 ────────────────────────────────────────────
+
+it('responde 503 sin dejar pasar si no puede leer el permiso', function () {
+    Exceptions::fake();
+    DB::shouldReceive('table->where->where->exists')->andThrow(new RuntimeException('server closed the connection'));
+
+    $called = false;
+    $response = permMiddleware()->handle(
+        permRequest(['id' => 'user-1']),
+        function () use (&$called) {
+            $called = true;
+
+            return response()->json(['ok' => true]);
+        },
+        'alerts.manage',
+    );
+
+    expect($response->getStatusCode())->toBe(503)
+        ->and($response->headers->get('Retry-After'))->toBe('5')
+        ->and($response->getContent())->not->toContain('alerts.manage')
+        ->and($called)->toBeFalse();
+    Exceptions::assertReportedCount(1);
+});

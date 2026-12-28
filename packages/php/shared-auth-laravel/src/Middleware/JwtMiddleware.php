@@ -3,6 +3,7 @@
 namespace Maya\Auth\Middleware;
 
 use Maya\Auth\Contracts\JwksServiceInterface;
+use Maya\Auth\Exceptions\InvalidTokenException;
 use Maya\Auth\Http\AuthErrorResponse;
 use Closure;
 use Illuminate\Http\Request;
@@ -17,6 +18,7 @@ use Lcobucci\JWT\Token\RegisteredClaims;
 use Lcobucci\JWT\Validation\Constraint\IssuedBy;
 use Lcobucci\JWT\Validation\Constraint\SignedWith;
 use Lcobucci\JWT\Validation\Constraint\LooseValidAt;
+use Lcobucci\JWT\Validation\RequiredConstraintsViolated;
 use Psr\Clock\ClockInterface;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Response;
@@ -53,20 +55,34 @@ class JwtMiddleware
         }
 
         // Configuration guard — fail loudly before processing any token in non-testing environments
-        $audience = config('auth.jwt_audience');
-        if ((! is_string($audience) || trim($audience) === '') && ! app()->environment('testing')) {
-            throw new RuntimeException('AUTH_JWT_AUDIENCE is not configured');
+        if (! app()->environment('testing')) {
+            $this->assertConfigured('auth.jwt_audience', 'AUTH_JWT_AUDIENCE');
+            $this->assertConfigured('auth.jwt_issuer', 'JWT_ISSUER');
+            $this->assertConfigured('auth.jwks_url', 'JWKS_URL');
         }
 
         try {
             $claims = $this->validateAndExtractClaims($token);
             $this->setCurrentUser($request, $claims);
-        } catch (\Throwable $e) {
+        } catch (InvalidTokenException $e) {
             $this->logAuthFailure($request, $token, $e->getMessage());
             return AuthErrorResponse::unauthenticated();
+        } catch (\Throwable $e) {
+            // Avería, no token malo: con un 401 el frontend cerraría la sesión de todos.
+            report($e);
+            return AuthErrorResponse::unavailable();
         }
 
         return $next($request);
+    }
+
+    private function assertConfigured(string $key, string $envName): void
+    {
+        $value = config($key);
+
+        if (! is_string($value) || trim($value) === '') {
+            throw new RuntimeException("{$envName} is not configured");
+        }
     }
 
     private function logAuthFailure(Request $request, ?string $token, string $reason): void
@@ -102,14 +118,14 @@ class JwtMiddleware
         $parts = explode('.', $rawToken);
 
         if (count($parts) !== 3) {
-            throw new RuntimeException('Malformed JWT');
+            throw new InvalidTokenException('Malformed JWT');
         }
 
         $header = json_decode(base64_decode(strtr($parts[0], '-_', '+/')), true);
         $kid    = $header['kid'] ?? null;
 
-        if ($kid === null) {
-            throw new RuntimeException('JWT missing kid header');
+        if (! is_string($kid)) {
+            throw new InvalidTokenException('JWT missing kid header');
         }
 
         $publicKey = InMemory::plainText($this->jwksService->getPublicKey($kid));
@@ -133,13 +149,22 @@ class JwtMiddleware
 
         $config->setValidationConstraints(...$constraints);
 
-        $token = $config->parser()->parse($rawToken);
-        $config->validator()->assert($token, ...$config->validationConstraints());
+        try {
+            $token = $config->parser()->parse($rawToken);
+        } catch (\Throwable $e) {
+            throw new InvalidTokenException($e->getMessage(), previous: $e);
+        }
+
+        try {
+            $config->validator()->assert($token, ...$config->validationConstraints());
+        } catch (RequiredConstraintsViolated $e) {
+            throw new InvalidTokenException($e->getMessage(), previous: $e);
+        }
 
         // LooseValidAt solo comprueba `exp` si viene: un token sin caducidad valdría para
         // siempre. StrictValidAt no sirve porque exige también `nbf`, que Keycloak no emite.
         if (! $token->claims()->has(RegisteredClaims::EXPIRATION_TIME)) {
-            throw new RuntimeException('JWT missing exp claim');
+            throw new InvalidTokenException('JWT missing exp claim');
         }
 
         $claims = $token->claims()->all();
@@ -166,7 +191,7 @@ class JwtMiddleware
         $type = $claims['typ'] ?? null;
 
         if ($type !== self::ACCESS_TOKEN_TYPE) {
-            throw new RuntimeException(sprintf(
+            throw new InvalidTokenException(sprintf(
                 'JWT is not an access token. expected typ=%s, typ=%s',
                 self::ACCESS_TOKEN_TYPE,
                 is_string($type) ? $type : 'null',
@@ -213,7 +238,7 @@ class JwtMiddleware
             }
         }
 
-        throw new RuntimeException(
+        throw new InvalidTokenException(
             sprintf(
                 'JWT audience mismatch. expected=%s, aud=%s, azp=%s',
                 $expectedAudience,
@@ -234,7 +259,7 @@ class JwtMiddleware
         $userId = $claims['sub'] ?? null;
 
         if ($userId === null) {
-            throw new RuntimeException('JWT missing sub claim');
+            throw new InvalidTokenException('JWT missing sub claim');
         }
 
         // Include a hash of security-sensitive claims so a role revocation in Keycloak
