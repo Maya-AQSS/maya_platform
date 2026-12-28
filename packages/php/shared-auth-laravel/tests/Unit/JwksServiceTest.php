@@ -138,7 +138,7 @@ it('logs warning and falls back to cache when forced refetch returns 500', funct
 
     // Requesting an unknown kid triggers: cache hit → not found → force refetch (500) → fallback to cache → kid not in cache → throw
     expect(fn () => $service->getPublicKey('missing-kid'))
-        ->toThrow(RuntimeException::class, 'JWKS key not found for kid: missing-kid');
+        ->toThrow(RuntimeException::class, 'JWKS key not found');
 
     Log::shouldHaveReceived('warning')
         ->once()
@@ -170,7 +170,7 @@ it('throws when kid not found even after forced refetch', function () {
 
     expect(fn () => $service->getPublicKey('nonexistent-kid'))->toThrow(
         RuntimeException::class,
-        'JWKS key not found for kid: nonexistent-kid'
+        'JWKS key not found'
     );
 });
 
@@ -224,13 +224,25 @@ it('acepta la clave de una rotación a los pocos segundos aunque lleguen kid des
     expect($service->getPublicKey('nueva'))->toBeString();
 });
 
-it('rechaza un kid desmesurado sin preguntar a Keycloak', function () {
+it('rechaza un kid que Keycloak no emitiría sin preguntarle ni repetirlo en el error', function (string $kid) {
     Http::fake();
 
-    expect(fn () => app(JwksService::class)->getPublicKey(str_repeat('k', 256)))->toThrow(InvalidTokenException::class);
+    try {
+        app(JwksService::class)->getPublicKey($kid);
+        $error = null;
+    } catch (InvalidTokenException $e) {
+        $error = $e->getMessage();
+    }
 
+    expect($error)->toBe('JWT kid header is not valid');
     Http::assertNothingSent();
-});
+})->with([
+    'vacío' => [''],
+    'desmesurado' => [str_repeat('k', 256)],
+    'con un carácter nulo' => ["a\0b"],
+    'con un salto de línea al final' => ["clave\n"],
+    'con una frase' => ['The token is expired'],
+]);
 
 it('mientras otra petición refresca las claves, sirve la reserva sin esperar', function () {
     Http::fake(['*' => Http::response(loadJwks(), 200)]);
@@ -345,6 +357,7 @@ it('salta y registra las claves sin kid o ilegibles, y usa las demás', function
     Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message) => str_contains($message, 'skipped'));
 })->with([
     'sin kid' => [['kid' => null]],
+    'kid que los tokens no pueden llevar' => [['kid' => 'clave con espacios']],
     'sin módulo' => [['kid' => 'rota', 'n' => null]],
     'módulo que no es texto' => [['kid' => 'rota', 'n' => ['x']]],
 ]);

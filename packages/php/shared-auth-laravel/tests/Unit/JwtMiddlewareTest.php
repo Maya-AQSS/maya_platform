@@ -197,6 +197,34 @@ it('returns 401 for an access token expired a minute ago, logged as JWT-EXPIRED'
     expect($failure['context']['error_code'])->toBe('JWT-EXPIRED');
 });
 
+/** Token sin firmar con esa cabecera y esos claims, como el que puede enviar cualquiera. */
+function forgedToken(array $claims, string $kid = 'test-key-2026'): string
+{
+    $encode = fn (array $part): string => rtrim(strtr(base64_encode(json_encode($part)), '+/', '-_'), '=');
+
+    return implode('.', [$encode(['alg' => 'RS256', 'kid' => $kid]), $encode($claims), 'firma']);
+}
+
+it('un token caducado que no es nuestro no se anota como caducado', function () {
+    [$status, $failure] = handleAndCaptureFailure(forgedToken(['iss' => config('auth.jwt_issuer'), 'exp' => 1000]));
+
+    expect($status)->toBe(401)
+        ->and($failure['level'])->toBe('warning')
+        ->and($failure['context']['error_code'])->toBe('JWT-INVALID');
+});
+
+it('el log de un token sin verificar no repite lo que lleva dentro', function (array $claims, string $kid) {
+    [$status, $failure] = handleAndCaptureFailure(forgedToken($claims, $kid));
+
+    expect($status)->toBe(401)
+        ->and($failure['level'])->toBe('warning')
+        ->and($failure['context']['reason'])->not->toContain('INTRUSO')->not->toContain('expired');
+})->with([
+    'en el kid' => [[], "The token is expired INTRUSO\0"],
+    'en un kid que solo falta en el JWKS' => [[], 'INTRUSO'],
+    'en una fecha' => [['exp' => "The token is expired INTRUSO\0"], 'test-key-2026'],
+]);
+
 it('returns 401 for a Keycloak ID token (typ ID), even with the right aud and azp', function () {
     [$status, $failure] = handleAndCaptureFailure(mintToken(['typ' => 'ID']));
     expect($status)->toBe(401);
@@ -421,10 +449,7 @@ it('responde 503 si no hay forma de obtener las claves de Keycloak', function ()
 });
 
 it('un token con contenido imposible es un 401, no una avería', function (array $claims) {
-    $encode = fn (array $part): string => rtrim(strtr(base64_encode(json_encode($part)), '+/', '-_'), '=');
-    $token = implode('.', [$encode(['alg' => 'RS256', 'kid' => 'test-key-2026']), $encode($claims), 'firma']);
-
-    expect(handleWithBrokenBackend($token))->toBe([401, false]);
+    expect(handleWithBrokenBackend(forgedToken($claims)))->toBe([401, false]);
 })->with([
     'exp que no es fecha' => [['exp' => ['x']]],
     'clave vacía' => [['' => 1]],

@@ -3,6 +3,7 @@
 namespace Maya\Auth\Middleware;
 
 use Maya\Auth\Contracts\JwksServiceInterface;
+use Maya\Auth\Exceptions\ExpiredTokenException;
 use Maya\Auth\Exceptions\InvalidTokenException;
 use Maya\Auth\Http\AuthErrorResponse;
 use Closure;
@@ -51,7 +52,7 @@ class JwtMiddleware
                 return $next($request);
             }
 
-            $this->logAuthFailure($request, null, 'Missing Authorization header');
+            $this->logAuthFailure($request, new InvalidTokenException('Missing Authorization header'));
             return AuthErrorResponse::missingToken();
         }
 
@@ -66,7 +67,7 @@ class JwtMiddleware
             $claims = $this->validateAndExtractClaims($token);
             $this->setCurrentUser($request, $claims);
         } catch (InvalidTokenException $e) {
-            $this->logAuthFailure($request, $token, $e->getMessage());
+            $this->logAuthFailure($request, $e);
             return AuthErrorResponse::unauthenticated();
         } catch (\Throwable $e) {
             // Avería, no token malo: con un 401 el frontend cerraría la sesión de todos.
@@ -86,18 +87,18 @@ class JwtMiddleware
         }
     }
 
-    private function logAuthFailure(Request $request, #[SensitiveParameter] ?string $token, string $reason): void
+    private function logAuthFailure(Request $request, InvalidTokenException $failure): void
     {
         // Token caducado = ruido esperado en cada ráfaga de refetchOnWindowFocus.
         // Lo bajamos a `info` para que el canal `rabbit` (filtro >= warning) no lo
         // reenvíe a maya.logs, pero sigue en el log diario para auditoría local.
-        $isExpired = str_contains($reason, 'The token is expired');
+        $isExpired = $failure instanceof ExpiredTokenException;
         $level = $isExpired ? 'info' : 'warning';
 
         Log::log($level, 'JWT authentication failed', [
             'ip'         => $request->ip(),
             'user_agent' => $request->userAgent(),
-            'reason'     => $reason,
+            'reason'     => $failure->getMessage(),
             'error_code' => $isExpired ? 'JWT-EXPIRED' : 'JWT-INVALID',
         ]);
     }
@@ -150,17 +151,22 @@ class JwtMiddleware
 
         $config->setValidationConstraints(...$constraints);
 
-        // Las excepciones de lcobucci no se encadenan: su traza lleva el token como argumento.
+        // Las excepciones de lcobucci no se encadenan: su traza lleva el token como argumento. Y al
+        // leerlo, su mensaje puede citar el contenido, que aún no se sabe de quién es.
         try {
             $token = $config->parser()->parse($rawToken);
         } catch (\Throwable $e) {
-            throw new InvalidTokenException($e->getMessage());
+            throw new InvalidTokenException('JWT could not be parsed: '.class_basename($e));
         }
 
         try {
             $config->validator()->assert($token, ...$config->validationConstraints());
         } catch (RequiredConstraintsViolated $e) {
-            throw new InvalidTokenException($e->getMessage());
+            $violated = array_column($e->violations(), 'constraint');
+
+            throw $violated === [LooseValidAt::class] && $token->isExpired(new \DateTimeImmutable())
+                ? new ExpiredTokenException($e->getMessage())
+                : new InvalidTokenException($e->getMessage());
         } catch (\Throwable $e) {
             throw new RuntimeException('JWT signature could not be checked: '.$e->getMessage());
         }

@@ -34,7 +34,8 @@ class JwksService implements JwksServiceInterface
 
     private const HTTP_TIMEOUT = 5;
 
-    private const MAX_KID_LENGTH = 255;
+    /** Keycloak usa el SHA-256 de la clave en base64url. */
+    private const KID_PATTERN = '/^[A-Za-z0-9_-]{1,255}$/D';
 
     private function cacheTtl(): int
     {
@@ -60,8 +61,8 @@ class JwksService implements JwksServiceInterface
      */
     public function getPublicKey(string $kid): string
     {
-        if (strlen($kid) > self::MAX_KID_LENGTH) {
-            throw new InvalidTokenException('JWT kid header is too long');
+        if (preg_match(self::KID_PATTERN, $kid) !== 1) {
+            throw new InvalidTokenException('JWT kid header is not valid');
         }
 
         $keys = Cache::get(self::CACHE_KEY) ?? $this->refreshedKeys($kid);
@@ -70,7 +71,7 @@ class JwksService implements JwksServiceInterface
             $keys = $this->refreshedKeys($kid, unknownKid: true);
         }
 
-        return $keys[$kid] ?? throw new InvalidTokenException("JWKS key not found for kid: {$kid}");
+        return $keys[$kid] ?? throw new InvalidTokenException('JWKS key not found for the token kid');
     }
 
     /**
@@ -87,7 +88,7 @@ class JwksService implements JwksServiceInterface
         $keys = Cache::get(self::RESERVE_KEY) ?? [];
 
         if (! isset($keys[$kid]) && Cache::get(self::PAUSE_KEY) === 'failed') {
-            throw new JwksUnavailableException("JWKS key not found for kid: {$kid} (last JWKS request failed)");
+            throw new JwksUnavailableException('JWKS key not found for the token kid (last JWKS request failed)');
         }
 
         return $keys;
@@ -191,10 +192,10 @@ class JwksService implements JwksServiceInterface
             }
 
             $kid = $key['kid'] ?? null;
-            $pem = is_string($kid) && $kid !== '' ? $this->rsaJwkToPem($key) : null;
+            $pem = is_string($kid) && preg_match(self::KID_PATTERN, $kid) === 1 ? $this->rsaJwkToPem($key) : null;
 
             if ($pem === null) {
-                Log::warning('JWKS signing key skipped: missing kid or unreadable key', ['kid' => $kid]);
+                Log::warning('JWKS signing key skipped: missing or invalid kid, or unreadable key', ['kid' => $kid]);
 
                 continue;
             }
