@@ -82,7 +82,9 @@ Permisos que recibe cada servicio (los deriva el generador):
 ## 5. Mensajes
 
 - Propiedades AMQP: `content_type=application/json`, `delivery_mode=2`, `message_id` (UUID),
-  `timestamp` (segundos), `app_id`, cabecera `x-maya-schema-version: 1`. Las pone el paquete.
+  `timestamp` (segundos), `app_id`, `user_id` (el usuario de RabbitMQ de la app; el broker rechaza
+  uno ajeno), cabecera `x-maya-schema-version: 1`. Las pone el paquete. Ningún consumidor exige aún
+  `user_id`.
 - Consumidor idempotente por `message_id` (Redis, 24 h). Una notificación multicanal comparte
   `message_id` en todas sus copias.
 - Reintentos: hasta 3, tras esperar 5, 15 y 30 s; después, DLQ. Mientras espera, el mensaje se queda

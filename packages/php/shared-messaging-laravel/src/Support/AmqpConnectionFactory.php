@@ -41,6 +41,12 @@ class AmqpConnectionFactory
         }
     }
 
+    /** Usuario con el que se abren todas las conexiones. */
+    public function user(): ?string
+    {
+        return ($this->config['user'] ?? '') === '' ? null : (string) $this->config['user'];
+    }
+
     /** Connection for consumers. */
     public function connection(): AbstractConnection
     {
@@ -124,7 +130,7 @@ class AmqpConnectionFactory
         $config->setIsLazy(true);
         $config->setHost($this->config['host']);
         $config->setPort($this->config['port']);
-        $config->setUser((string) $this->config['user']);
+        $config->setUser((string) $this->user());
         $config->setPassword((string) $this->config['password']);
         $config->setVhost($this->config['vhost'] ?? '/');
         $config->setHeartbeat($this->config['heartbeat'] ?? 60);

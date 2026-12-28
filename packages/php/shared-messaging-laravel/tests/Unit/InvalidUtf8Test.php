@@ -19,6 +19,7 @@ it('publica la auditoría aunque un dato no sea UTF-8', function (): void {
     });
     $factory = Mockery::mock(AmqpConnectionFactory::class);
     $factory->shouldReceive('getPublisherChannel')->andReturn($canal);
+    $factory->shouldReceive('user')->andReturn('guest');
 
     (new AuditPublisher(new RabbitMQPublisher($factory, 'app'), 'maya.audit'))
         ->publish('maya-dms', 'document', '1', 'delete', 'u1', userAgent: AGENTE_NO_UTF8);

@@ -57,7 +57,7 @@ it('publica con las propiedades del contrato y reutiliza la conexión', function
         ->and($primero['routing_key'])->toBe('app.doc.create')
         ->and($primero['body'])->toBe('{"título":"Acta/2026"}')
         ->and($primero['message_id'])->toMatch('/^[0-9a-f-]{36}$/')
-        ->and($broker->next())->toBe(['exchange' => 'maya.logs', 'routing_key' => 'app.high', 'message_id' => 'id-propio', 'body' => '{"b":2}']);
+        ->and($broker->next())->toBe(['exchange' => 'maya.logs', 'routing_key' => 'app.high', 'message_id' => 'id-propio', 'user_id' => 'guest', 'body' => '{"b":2}']);
 });
 
 it('rechaza un exchange o una clave vacíos', function (string $exchange, string $clave): void {

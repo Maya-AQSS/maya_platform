@@ -71,7 +71,7 @@ while ($socket = stream_socket_accept($servidor, -1)) {
         if ($tipo === 2) {
             $propiedades = new AMQPMessage();
             $propiedades->load_properties(new AMQPBufferReader(substr($cuerpo, 12)));
-            $mensaje += ['message_id' => $propiedades->get('message_id'), 'propiedades' => $cuerpo, 'pendiente' => unpack('J', $cuerpo, 4)[1], 'body' => ''];
+            $mensaje += ['message_id' => $propiedades->get('message_id'), 'user_id' => $propiedades->get('user_id'), 'propiedades' => $cuerpo, 'pendiente' => unpack('J', $cuerpo, 4)[1], 'body' => ''];
         } elseif ($tipo === 3) {
             $mensaje['body'] .= $cuerpo;
         }

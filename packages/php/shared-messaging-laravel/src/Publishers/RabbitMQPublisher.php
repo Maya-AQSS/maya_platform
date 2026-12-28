@@ -25,6 +25,8 @@ use Throwable;
  *   - message_id     = UUID v4 (idempotency key for consumers)
  *   - timestamp      = unix epoch seconds
  *   - app_id         = config('messaging.app')
+ *   - user_id        = usuario de la conexión; RabbitMQ rechaza cualquier otro, así que prueba
+ *                      quién publica. No se guarda en los reintentos: lo pone cada publicación
  *
  * Confirmaciones (`messaging.publish.confirm`): en consola se esperan y un rechazo (nack) lanza, así
  * que quien publica lo reintenta. En una petición web se comprueban después de enviar la respuesta;
@@ -74,6 +76,7 @@ class RabbitMQPublisher implements MessagePublisher
             'delivery_mode' => AMQPMessage::DELIVERY_MODE_PERSISTENT,
             'timestamp'     => time(),
             'app_id'        => $this->appId,
+            'user_id'       => $this->factory->user(),
             'application_headers' => new AMQPTable([
                 'x-maya-schema-version' => '1',
             ]),
