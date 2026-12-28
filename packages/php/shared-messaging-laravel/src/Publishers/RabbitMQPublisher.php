@@ -36,7 +36,12 @@ class RabbitMQPublisher implements MessagePublisher
 {
     private const CONFIRM_TIMEOUT = 3.0;
 
-    /** @var array<int, array{exchange: string, routingKey: string, payload: array, properties: array}> */
+    /**
+     * Mensajes enviados y aún sin confirmar, por spl_object_id(). Se guarda también el mensaje: si
+     * se liberase, PHP podría dar su id a otro.
+     *
+     * @var array<int, array{message: AMQPMessage, exchange: string, routingKey: string, payload: array, properties: array}>
+     */
     private array $unconfirmed = [];
 
     /** Canal con confirmaciones por comprobar al terminar la petición. */
@@ -72,7 +77,7 @@ class RabbitMQPublisher implements MessagePublisher
         ], $properties));
 
         $id = spl_object_id($message);
-        $this->unconfirmed[$id] = compact('exchange', 'routingKey', 'payload', 'properties');
+        $this->unconfirmed[$id] = compact('message', 'exchange', 'routingKey', 'payload', 'properties');
 
         try {
             $this->send($message, $exchange, $routingKey);
@@ -163,7 +168,7 @@ class RabbitMQPublisher implements MessagePublisher
     }
 
     /**
-     * @param  array{exchange: string, routingKey: string, payload: array, properties: array}  $lost
+     * @param  array{message: AMQPMessage, exchange: string, routingKey: string, payload: array, properties: array}  $lost
      */
     private function recover(array $lost, string $error): void
     {

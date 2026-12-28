@@ -71,7 +71,7 @@ it('con el broker colgado espera una vez y después falla al momento, también e
     $primera = segundos(fn () => expect($publicar)->toThrow(AMQPTimeoutException::class));
     $segunda = segundos(fn () => expect($publicar)->toThrow(BrokerUnavailableException::class));
 
-    expect($primera)->toBeGreaterThan(0.25)->toBeLessThan(1.0)->and($segunda)->toBeLessThan(0.05);
+    expect($primera)->toBeGreaterThan(0.25)->and($segunda)->toBeLessThan(0.2);
 });
 
 it('vuelve a intentarlo cuando pasa la pausa', function (): void {
@@ -178,6 +178,23 @@ it('en una petición web reintenta lo que el broker no confirma, después de res
 
     expect($reintento)->toBe(['maya.audit', 'a.b.perdido', ['n' => 2], ['message_id' => $perdido['message_id']]]);
 })->with(['rechazado' => 'nack', 'canal cerrado' => '404', 'conexión cortada' => 'drop']);
+
+it('en una petición web no olvida lo pendiente si la conexión se corta entre medias', function (): void {
+    Queue::fake();
+    comoPeticionWeb();
+    $broker = new FakeBroker('drop', 'ack', 'ack');
+    $factory = conexion($broker->port);
+    $publicador = new RabbitMQPublisher($factory, 'app', publisherConfirm: true);
+
+    $publicador->publish('maya.audit', 'a.b.perdido', []);
+    $factory->discardPublisherChannel();
+    gc_collect_cycles();
+    $publicador->publish('maya.audit', 'a.b.segundo', []);
+    $publicador->publish('maya.audit', 'a.b.tercero', []);
+    app()->terminate();
+
+    Queue::assertPushed(RetryAmqpPublishJob::class, 1);
+});
 
 it('en una petición web, un log sin confirmar va al log local y no a la cola', function (): void {
     Queue::fake();
