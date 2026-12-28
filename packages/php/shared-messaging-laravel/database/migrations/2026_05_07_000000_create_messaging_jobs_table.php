@@ -50,8 +50,6 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::dropIfExists('jobs');
-        Schema::dropIfExists('job_batches');
-        Schema::dropIfExists('failed_jobs');
+        // up() respeta las tablas que ya existían, así que aquí no se sabe cuáles son de la app.
     }
 };

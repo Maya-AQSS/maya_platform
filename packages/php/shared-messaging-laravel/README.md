@@ -36,7 +36,7 @@ Configuration:
 ```env
 RABBITMQ_HOST=rabbitmq.example.org
 RABBITMQ_USER=guest
-RABBITMQ_PASS=guest
+RABBITMQ_PASSWORD=guest
 ```
 
 ## Features

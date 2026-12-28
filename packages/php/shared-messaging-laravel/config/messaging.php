@@ -53,6 +53,12 @@ return [
         'connection' => env('MAYA_MESSAGING_RETRY_CONNECTION'),
     ],
 
+    // Auditoría de AbstractAuditableModelObserver. En las pruebas de una app se suele desactivar.
+    'audit_enabled' => filter_var(env('MAYA_AUDIT_ENABLED', true), FILTER_VALIDATE_BOOL),
+
+    // Zona horaria IANA de `occurred_at` y de las fechas de los payloads de auditoría. null → UTC.
+    'audit_timestamp_timezone' => env('MAYA_AUDIT_TIMESTAMP_TIMEZONE'),
+
     'notifications' => [
         'valid_channels' => explode(',', env('MAYA_NOTIFICATION_CHANNELS', 'app,email,webhook,slack')),
     ],

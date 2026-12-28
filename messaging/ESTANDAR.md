@@ -87,8 +87,12 @@ Permisos que recibe cada servicio (los deriva el generador):
   `message_id` en todas sus copias.
 - Reintentos: `nack(requeue)` hasta 3 veces, esperando antes de cada una 5, 15 y 30 s; después, DLQ.
   Van a la DLQ sin reintentar los mensajes que no son un objeto JSON y los errores que se repetirían
-  igual (fallos de programación o de datos). Un consumidor solo descarta (ACK) lo que lanza
-  `UnrecoverableIngestionException`; si pierde la conexión, termina con error para que se reinicie.
+  igual (fallos de programación o de datos). Un consumidor solo descarta (ACK) el mensaje que da por
+  inválido (`UnrecoverableIngestionException`); si pierde la conexión, termina con error para que se
+  reinicie.
+- Si no se puede publicar, el mensaje se reintenta desde la cola de Laravel con el mismo `message_id`
+  (los logs van al log local de la app). Tras un fallo de conexión no se vuelve a intentar durante
+  `RABBITMQ_COOLDOWN` segundos (10), para no retrasar cada petición.
 - Payloads: contrato en `rabbitmq-contracts.md`. Un cambio incompatible sube
   `x-maya-schema-version` y convive con la versión anterior mientras haya consumidores antiguos.
 
