@@ -383,7 +383,7 @@ it('refleja en la siguiente petición lo que ha cambiado en el token', function 
 // ─── Averías: 503, nunca 401 ni acceso ───────────────────────────────────────
 
 /** @return array{0: int, 1: bool} código de respuesta y si la petición ha pasado */
-function handleWithBrokenBackend(string $token): array
+function handleWithBrokenBackend(#[SensitiveParameter] string $token): array
 {
     $passed = false;
     $response = jwtMiddleware()->handle(makeRequest($token), function () use (&$passed) {
@@ -436,3 +436,60 @@ it('un kid que no es texto es un 401', function (mixed $kid) {
 
     expect(handleWithBrokenBackend("{$header}.e30.firma"))->toBe([401, false]);
 })->with([[['x']], [null], [7]]);
+
+// ─── El token no llega al log ────────────────────────────────────────────────
+
+/** Si $needle aparece en algún argumento de la traza de $e o de sus previas. */
+function traceContains(?Throwable $e, string $needle): bool
+{
+    for (; $e !== null; $e = $e->getPrevious()) {
+        foreach ($e->getTrace() as $frame) {
+            foreach ($frame['args'] ?? [] as $argument) {
+                if (is_string($argument) && str_contains($argument, $needle)) {
+                    return true;
+                }
+            }
+        }
+    }
+
+    return false;
+}
+
+it('no escribe el token en el log, ni en el mensaje ni en la traza', function (Closure $break, int $status) {
+    // Con los argumentos en las trazas, como sin php.ini de producción.
+    ini_set('zend.exception_ignore_args', '0');
+    ini_set('zend.exception_string_param_max_len', '100000');
+    $file = tempnam(sys_get_temp_dir(), 'jwt-log-');
+    config(['logging.default' => 'single', 'logging.channels.single' => ['driver' => 'single', 'path' => $file]]);
+    $reported = [];
+    Log::listen(function ($event) use (&$reported) {
+        $reported[] = $event->context['exception'] ?? null;
+    });
+    $token = mintToken();
+    [, $payload, $signature] = explode('.', $token);
+
+    $break();
+    $result = handleWithBrokenBackend($token);
+
+    $log = file_get_contents($file);
+    unlink($file);
+    ini_restore('zend.exception_ignore_args');
+    ini_restore('zend.exception_string_param_max_len');
+
+    expect($result)->toBe([$status, false])
+        ->and($log)->not->toBe('')
+        ->not->toContain($payload)
+        ->not->toContain($signature)
+        ->and(array_filter($reported, fn (?Throwable $e): bool => traceContains($e, $token)))->toBe([]);
+})->with([
+    'token rechazado' => [fn () => config(['auth.jwt_audience' => 'otra']), 401],
+    'caché caída' => [fn () => Cache::shouldReceive('get')->andReturnUsing(fn () => throw new RuntimeException('Connection refused')), 503],
+    'Keycloak caído' => [function () {
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake(['*' => Http::response(null, 500)]);
+    }, 503],
+    'clave de firma ilegible' => [fn () => app()->instance(
+        JwksServiceInterface::class,
+        Mockery::mock(JwksServiceInterface::class, ['getPublicKey' => 'no es una clave']),
+    ), 503],
+]);

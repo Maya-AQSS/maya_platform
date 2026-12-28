@@ -21,6 +21,7 @@ use Lcobucci\JWT\Validation\Constraint\LooseValidAt;
 use Lcobucci\JWT\Validation\RequiredConstraintsViolated;
 use Psr\Clock\ClockInterface;
 use RuntimeException;
+use SensitiveParameter;
 use Symfony\Component\HttpFoundation\Response;
 
 class JwtMiddleware
@@ -85,7 +86,7 @@ class JwtMiddleware
         }
     }
 
-    private function logAuthFailure(Request $request, ?string $token, string $reason): void
+    private function logAuthFailure(Request $request, #[SensitiveParameter] ?string $token, string $reason): void
     {
         // Token caducado = ruido esperado en cada ráfaga de refetchOnWindowFocus.
         // Lo bajamos a `info` para que el canal `rabbit` (filtro >= warning) no lo
@@ -112,7 +113,7 @@ class JwtMiddleware
         return substr($header, 7);
     }
 
-    private function validateAndExtractClaims(string $rawToken): array
+    private function validateAndExtractClaims(#[SensitiveParameter] string $rawToken): array
     {
         // Extraer kid del header sin validar aún (necesitamos la clave primero)
         $parts = explode('.', $rawToken);
@@ -149,16 +150,19 @@ class JwtMiddleware
 
         $config->setValidationConstraints(...$constraints);
 
+        // Las excepciones de lcobucci no se encadenan: su traza lleva el token como argumento.
         try {
             $token = $config->parser()->parse($rawToken);
         } catch (\Throwable $e) {
-            throw new InvalidTokenException($e->getMessage(), previous: $e);
+            throw new InvalidTokenException($e->getMessage());
         }
 
         try {
             $config->validator()->assert($token, ...$config->validationConstraints());
         } catch (RequiredConstraintsViolated $e) {
-            throw new InvalidTokenException($e->getMessage(), previous: $e);
+            throw new InvalidTokenException($e->getMessage());
+        } catch (\Throwable $e) {
+            throw new RuntimeException('JWT signature could not be checked: '.$e->getMessage());
         }
 
         // LooseValidAt solo comprueba `exp` si viene: un token sin caducidad valdría para
