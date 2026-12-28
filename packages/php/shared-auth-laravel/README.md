@@ -38,9 +38,9 @@ A request passes only with a Keycloak **access token** that meets all of these:
 | Token type | `typ` claim is exactly `Bearer` (Keycloak access token). ID tokens (`ID`), refresh tokens (`Refresh`, `Offline`) and tokens without `typ` are rejected | — |
 | Audience | `aud` contains, or `azp` equals, one of the comma-separated values (one per app: its own `client_id`) | `auth.jwt_audience` |
 
-An invalid token returns `401` (`WWW-Authenticate: Bearer error="invalid_token"`) and logs `JWT authentication failed`: `info` with `error_code=JWT-EXPIRED` for expired tokens, `warning` with `error_code=JWT-INVALID` for everything else.
+An invalid token returns `401` (`WWW-Authenticate: Bearer error="invalid_token"`) and logs `JWT authentication failed`: `info` with `error_code=JWT-EXPIRED` for expired tokens, `info` when there is no token, and `warning` with `error_code=JWT-INVALID` for everything else. Anyone can trigger these warnings, so each reason is logged as `warning` once a minute per IP; repeats are `info`.
 
-If the token cannot be checked because the cache, the database or Keycloak is down, the response is `503` with `Retry-After` and the exception is reported: access is never granted, and the client can tell an outage from an expired session. `RequirePermissionMiddleware` does the same. A custom `JwksServiceInterface` must throw `InvalidTokenException` for an unknown `kid`; any other exception counts as an outage.
+If the token cannot be checked because the cache, the database or Keycloak is down, the response is `503` with `Retry-After` and the exception is reported (once a minute if it is Keycloak): access is never granted, and the client can tell an outage from an expired session. `RequirePermissionMiddleware` does the same. A custom `JwksServiceInterface` must throw `InvalidTokenException` for an unknown `kid`; any other exception counts as an outage.
 
 `auth.jwt_audience`, `auth.jwt_issuer` and `auth.jwks_url` are required outside `testing`: without them the middleware throws instead of rejecting every token.
 

@@ -5,6 +5,7 @@ namespace Maya\Auth\Middleware;
 use Maya\Auth\Contracts\JwksServiceInterface;
 use Maya\Auth\Exceptions\ExpiredTokenException;
 use Maya\Auth\Exceptions\InvalidTokenException;
+use Maya\Auth\Exceptions\JwksUnavailableException;
 use Maya\Auth\Http\AuthErrorResponse;
 use Closure;
 use Illuminate\Http\Request;
@@ -52,7 +53,7 @@ class JwtMiddleware
                 return $next($request);
             }
 
-            $this->logAuthFailure($request, new InvalidTokenException('Missing Authorization header'));
+            $this->logAuthFailure($request, 'Missing Authorization header', isExpected: true);
             return AuthErrorResponse::missingToken();
         }
 
@@ -66,12 +67,17 @@ class JwtMiddleware
         try {
             $claims = $this->validateAndExtractClaims($token);
             $this->setCurrentUser($request, $claims);
+        } catch (ExpiredTokenException $e) {
+            $this->logAuthFailure($request, $e->getMessage(), isExpected: true, errorCode: 'JWT-EXPIRED');
+            return AuthErrorResponse::unauthenticated();
         } catch (InvalidTokenException $e) {
-            $this->logAuthFailure($request, $e);
+            $this->logAuthFailure($request, $e->getMessage());
             return AuthErrorResponse::unauthenticated();
         } catch (\Throwable $e) {
             // Avería, no token malo: con un 401 el frontend cerraría la sesión de todos.
-            report($e);
+            if (! $e instanceof JwksUnavailableException || $this->isFirstInAMinute('jwks')) {
+                report($e);
+            }
             return AuthErrorResponse::unavailable();
         }
 
@@ -87,20 +93,34 @@ class JwtMiddleware
         }
     }
 
-    private function logAuthFailure(Request $request, InvalidTokenException $failure): void
-    {
-        // Token caducado = ruido esperado en cada ráfaga de refetchOnWindowFocus.
-        // Lo bajamos a `info` para que el canal `rabbit` (filtro >= warning) no lo
-        // reenvíe a maya.logs, pero sigue en el log diario para auditoría local.
-        $isExpired = $failure instanceof ExpiredTokenException;
-        $level = $isExpired ? 'info' : 'warning';
+    /**
+     * El canal `rabbit` (filtro >= warning) lleva los avisos al registro central, y cualquiera puede
+     * provocar uno sin tener cuenta: los fallos esperados (sin token, o caducado tras un
+     * refetchOnWindowFocus) y los repetidos se quedan en `info`, en el log de la app.
+     */
+    private function logAuthFailure(
+        Request $request,
+        string $reason,
+        bool $isExpected = false,
+        string $errorCode = 'JWT-INVALID',
+    ): void {
+        $level = $isExpected || ! $this->isFirstInAMinute("{$request->ip()}|{$reason}") ? 'info' : 'warning';
 
         Log::log($level, 'JWT authentication failed', [
             'ip'         => $request->ip(),
             'user_agent' => $request->userAgent(),
-            'reason'     => $failure->getMessage(),
-            'error_code' => $isExpired ? 'JWT-EXPIRED' : 'JWT-INVALID',
+            'reason'     => $reason,
+            'error_code' => $errorCode,
         ]);
+    }
+
+    private function isFirstInAMinute(string $failure): bool
+    {
+        try {
+            return Cache::add('jwt_failure:'.sha1($failure), 1, 60);
+        } catch (\Throwable) {
+            return true;
+        }
     }
 
     private function extractToken(Request $request): ?string

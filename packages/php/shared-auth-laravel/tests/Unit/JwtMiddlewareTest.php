@@ -174,6 +174,48 @@ it('logs malformed/invalid token at warning level with JWT-INVALID code', functi
     expect($entry['context']['error_code'])->toBe('JWT-INVALID');
 });
 
+/**
+ * Niveles con los que se anota cada petición fallida.
+ *
+ * @return list<string>
+ */
+function failureLevels(Request ...$requests): array
+{
+    $levels = [];
+    Log::listen(function ($event) use (&$levels) {
+        $levels[] = $event->level;
+    });
+
+    foreach ($requests as $request) {
+        jwtMiddleware()->handle($request, fn ($r) => response()->json(['ok']));
+    }
+
+    return $levels;
+}
+
+it('una petición sin token no llega a warning', function () {
+    expect(failureLevels(makeRequest(), makeRequest()))->toBe(['info', 'info']);
+});
+
+it('avisa una vez por minuto de cada motivo y cada IP', function () {
+    $malformed = makeRequest('x');
+    $forged = makeRequest(forgedToken([]));
+    $otherIp = makeRequest('x');
+    $otherIp->server->set('REMOTE_ADDR', '10.0.0.9');
+
+    expect(failureLevels($malformed, $malformed, $forged, $otherIp, $malformed))
+        ->toBe(['warning', 'info', 'warning', 'warning', 'info']);
+
+    $this->travel(61)->seconds();
+    expect(failureLevels($malformed)[0])->toBe('warning');
+});
+
+it('avisa siempre si la caché no permite contar', function () {
+    Cache::shouldReceive('add')->andThrow(new RuntimeException('Redis caído'));
+
+    expect(failureLevels(makeRequest('x'), makeRequest('x')))->toBe(['warning', 'warning']);
+});
+
 // ─── exp obligatorio y solo tokens de acceso (typ = Bearer) ────────────────
 
 it('accepts a freshly minted access token (typ Bearer, exp in 5 minutes)', function () {
@@ -445,7 +487,20 @@ it('responde 503 si no hay forma de obtener las claves de Keycloak', function ()
     Http::swap(new \Illuminate\Http\Client\Factory());
     Http::fake(['*' => Http::response(null, 500)]);
 
-    expect(handleWithBrokenBackend(mintToken()))->toBe([503, false]);
+    expect(handleWithBrokenBackend(mintToken()))->toBe([503, false])
+        ->and(handleWithBrokenBackend(mintToken()))->toBe([503, false]);
+});
+
+it('avisa una vez por minuto de que Keycloak no responde', function () {
+    Http::swap(new \Illuminate\Http\Client\Factory());
+    Http::fake(['*' => Http::response(null, 500)]);
+    Exceptions::fake();
+
+    foreach (range(1, 3) as $i) {
+        jwtMiddleware()->handle(makeRequest(forgedToken([], "kid-{$i}")), fn ($r) => response()->json(['ok']));
+    }
+
+    Exceptions::assertReportedCount(1);
 });
 
 it('un token con contenido imposible es un 401, no una avería', function (array $claims) {
