@@ -117,7 +117,7 @@ class AmqpConsumer
         } catch (Throwable $e) {
             LocalLog::write('error', 'Invalid JSON in AMQP payload, sending to DLQ', [
                 'message_id' => $messageId,
-                'body_preview' => mb_substr($message->getBody(), 0, 256),
+                'body_bytes' => strlen($message->getBody()),
                 'error' => $e->getMessage(),
             ]);
             $message->nack(false);
