@@ -22,11 +22,12 @@ use PhpAmqpLib\Message\AMQPMessage;
  *     Payload is malformed or semantically invalid; retrying would be
  *     pointless and would block the queue.
  *
- *   - {@see QueryException} → rethrow → NACK/retry.
- *     Infrastructure failure; broker retries after the configured delay.
+ *   - {@see QueryException} → log error + rethrow → NACK/retry.
+ *     Infrastructure failure; {@see AmqpConsumer} waits and requeues the message.
  *
- *   - Any other {@see \Throwable} → log error + report() + ACK/drop.
- *     Unexpected failure; logged and dropped to avoid permanent queue blockage.
+ *   - Any other {@see \Throwable} → log error + report() + rethrow.
+ *     {@see AmqpConsumer} retries it or, if retrying is pointless, sends it to the DLQ:
+ *     an unexpected failure never deletes the message.
  *
  * Subclasses must implement:
  *   - {@see queueName()}: return the AMQP queue to consume from.
@@ -65,15 +66,14 @@ abstract class ConsumeQueueCommand extends Command
      * Process a single decoded AMQP payload.
      *
      * Throwing {@see UnrecoverableIngestionException} signals a bad payload
-     * (will be ACKed/dropped). Throwing {@see QueryException} signals an
-     * infrastructure failure (will be NACKed/retried). Any other exception
-     * is treated as unexpected and causes an ACK/drop with error logging.
+     * (will be ACKed/dropped). Any other exception keeps the message: it is
+     * retried a few times and then sent to the DLQ (see {@see AmqpConsumer}).
      *
      * @param  array<string, mixed>  $payload  Decoded JSON payload.
      * @param  AMQPMessage           $message  Raw AMQP message (for headers, routing key, etc.).
      *
      * @throws UnrecoverableIngestionException  to trigger ACK/drop.
-     * @throws QueryException                   to trigger NACK/retry.
+     * @throws \Throwable                       to trigger NACK (retry or DLQ).
      */
     abstract public function ingest(array $payload, AMQPMessage $message): void;
 
@@ -88,52 +88,61 @@ abstract class ConsumeQueueCommand extends Command
     /**
      * Run the consumer loop.
      * Injected AmqpConsumer handles JSON decode, dedup, ACK/NACK, and SIGTERM.
+     *
+     * If the loop throws (lost connection, cache down while deduplicating), the exception
+     * reaches Artisan and the command exits with an error so that the worker is restarted.
      */
     public function handle(AmqpConsumer $consumer): int
     {
         $queue = $this->queueName();
         $this->info("Consuming from queue: {$queue}");
 
-        $consumer->consume($queue, function (array $payload, AMQPMessage $message): void {
-            try {
-                $this->ingest($payload, $message);
-            } catch (UnrecoverableIngestionException $e) {
-                // Validation / business-rule failure → drop so the queue stays unblocked.
-                // AmqpConsumer ACKs after the handler returns normally.
-                Log::warning(static::class . ': dropping unrecoverable message', [
-                    'error'        => $e->getMessage(),
-                    'payload_keys' => array_keys($payload),
-                ]);
-            } catch (QueryException $e) {
-                // Infrastructure failure → rethrow so AmqpConsumer NACKs and retries.
-                Log::error(static::class . ': infrastructure error, will nack for retry', [
-                    'error' => $e->getMessage(),
-                ]);
-                throw $e;
-            } catch (\Throwable $e) {
-                // Unexpected error → log, report, and drop to avoid queue blockage.
-                Log::error(static::class . ': unexpected error, dropping message', [
-                    'error'        => $e->getMessage(),
-                    'payload_keys' => array_keys($payload),
-                ]);
-                report($e);
-            }
-        });
+        try {
+            $consumer->consume($queue, function (array $payload, AMQPMessage $message): void {
+                try {
+                    $this->ingest($payload, $message);
+                } catch (UnrecoverableIngestionException $e) {
+                    // Validation / business-rule failure → drop so the queue stays unblocked.
+                    // AmqpConsumer ACKs after the handler returns normally.
+                    Log::warning(static::class . ': dropping unrecoverable message', [
+                        'error'        => $e->getMessage(),
+                        'payload_keys' => array_keys($payload),
+                    ]);
+                } catch (QueryException $e) {
+                    Log::error(static::class . ': infrastructure error, will nack for retry', [
+                        'error' => $e->getMessage(),
+                    ]);
+                    throw $e;
+                } catch (\Throwable $e) {
+                    Log::error(static::class . ': unexpected error, will nack', [
+                        'error'        => $e->getMessage(),
+                        'payload_keys' => array_keys($payload),
+                    ]);
+                    report($e);
+                    throw $e;
+                }
+            });
+        } finally {
+            // Los mensajes del buffer ya están confirmados: se guardan también si el bucle lanza.
+            $flushed = $this->flushOrReport();
+        }
 
-        // flush() corre fuera del catch por-mensaje del loop: si el drenado del
-        // buffer falla (p.ej. QueryException en el insert batch) no debe tumbar
-        // el worker en silencio — se loguea, se reporta y se sale con FAILURE.
+        return $flushed ? self::SUCCESS : self::FAILURE;
+    }
+
+    private function flushOrReport(): bool
+    {
         try {
             $this->flush();
+
+            return true;
         } catch (\Throwable $e) {
             Log::error(static::class.': flush() falló tras el consume loop', [
                 'error' => $e->getMessage(),
             ]);
             report($e);
 
-            return self::FAILURE;
+            return false;
         }
-
-        return self::SUCCESS;
     }
 }

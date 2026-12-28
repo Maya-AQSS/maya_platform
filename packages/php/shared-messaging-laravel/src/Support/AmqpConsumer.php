@@ -4,7 +4,7 @@ namespace Maya\Messaging\Support;
 
 use Closure;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Sleep;
 use PhpAmqpLib\Exception\AMQPRuntimeException;
 use PhpAmqpLib\Exception\AMQPTimeoutException;
 use PhpAmqpLib\Message\AMQPMessage;
@@ -17,22 +17,38 @@ use Throwable;
  *   - idempotency dedup by message_id (Redis cache, 24h TTL)
  *   - JSON decoding + schema-agnostic delivery to the user callback
  *   - ACK on success, NACK(requeue=true) up to maxRetries, then NACK(requeue=false) → DLQ
+ *   - errores que se repetirían igual (código o datos: {@see \Error}, {@see \LogicException}) y
+ *     mensajes que no son un objeto JSON → DLQ sin reintentar
  *   - graceful shutdown on SIGTERM/SIGINT
+ *
+ * Los avisos van a {@see LocalLog}: el consumidor de `logs.ingest` no puede contar sus fallos
+ * publicando más logs.
  */
 class AmqpConsumer
 {
     private bool $stopRequested = false;
 
+    /** @var array<string, int> fallos de cada mensaje en este proceso */
+    private array $failures = [];
+
+    /**
+     * @param  list<int>  $retryDelays  segundos de espera antes de reencolar tras el fallo 1, 2, 3…
+     *                                  (el último se repite); dan tiempo a que vuelva la BD
+     */
     public function __construct(
         private readonly AmqpConnectionFactory $factory,
         private readonly int $prefetch = 50,
         private readonly int $maxRetries = 3,
         private readonly int $dedupTtlSeconds = 86400,
+        private readonly array $retryDelays = [5, 15, 30],
     ) {}
 
     /**
      * @param Closure(array $payload, AMQPMessage $raw): void $handler
      *        Should throw on failure; return for success.
+     *
+     * @throws AMQPRuntimeException if the connection is lost: the caller must exit with an error so
+     *         that the process gets restarted
      */
     public function consume(string $queue, Closure $handler, ?Closure $shouldStop = null): void
     {
@@ -48,9 +64,12 @@ class AmqpConsumer
             }
 
             try {
-                $payload = json_decode($message->getBody(), associative: true, depth: 32, flags: JSON_THROW_ON_ERROR);
+                $payload = json_decode($message->getBody(), associative: true, flags: JSON_THROW_ON_ERROR);
+                if (!is_array($payload)) {
+                    throw new \UnexpectedValueException('Payload is not a JSON object');
+                }
             } catch (Throwable $e) {
-                Log::channel('single')->error('Invalid JSON in AMQP payload, sending to DLQ', [
+                LocalLog::write('error', 'Invalid JSON in AMQP payload, sending to DLQ', [
                     'message_id' => $messageId,
                     'body_preview' => mb_substr($message->getBody(), 0, 256),
                     'error' => $e->getMessage(),
@@ -59,15 +78,20 @@ class AmqpConsumer
                 return;
             }
 
+            $failuresKey = $messageId ?? sha1($message->getBody());
+
             try {
                 $handler($payload, $message);
-                if ($messageId !== null) {
-                    $this->markProcessed($messageId);
-                }
-                $message->ack();
             } catch (Throwable $e) {
-                $this->handleFailure($message, $messageId, $e);
+                $this->handleFailure($message, $messageId, $failuresKey, $e);
+                return;
             }
+
+            unset($this->failures[$failuresKey]);
+            if ($messageId !== null) {
+                $this->markProcessed($messageId);
+            }
+            $message->ack();
         };
 
         $channel->basic_consume(
@@ -94,11 +118,12 @@ class AmqpConsumer
                 // a chance to run between waits.
                 continue;
             } catch (AMQPRuntimeException $e) {
-                Log::channel('single')->warning('AMQP wait interrupted, reconnecting', [
+                LocalLog::write('error', 'AMQP connection lost, stopping consumer', [
                     'queue' => $queue,
                     'error' => $e->getMessage(),
                 ]);
-                break;
+
+                throw $e;
             }
         }
 
@@ -112,7 +137,15 @@ class AmqpConsumer
 
     private function markProcessed(string $messageId): void
     {
-        Cache::put($this->dedupKey($messageId), 1, $this->dedupTtlSeconds);
+        try {
+            Cache::put($this->dedupKey($messageId), 1, $this->dedupTtlSeconds);
+        } catch (Throwable $e) {
+            // El mensaje ya está procesado: reintentarlo por esto lo duplicaría.
+            LocalLog::write('warning', 'Could not mark AMQP message as processed', [
+                'message_id' => $messageId,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     private function dedupKey(string $messageId): string
@@ -120,26 +153,45 @@ class AmqpConsumer
         return "messaging:seen:{$messageId}";
     }
 
-    private function handleFailure(AMQPMessage $message, ?string $messageId, Throwable $e): void
+    private function handleFailure(AMQPMessage $message, ?string $messageId, string $failuresKey, Throwable $e): void
+    {
+        $failures = max($this->failures[$failuresKey] ?? 0, $this->redeliveries($message));
+        $retryable = !$e instanceof \Error && !$e instanceof \LogicException;
+
+        $context = [
+            'message_id' => $messageId,
+            'retries' => $failures,
+            'exception' => $e::class,
+            'error' => $e->getMessage(),
+        ];
+
+        if (!$retryable || $failures >= $this->maxRetries) {
+            unset($this->failures[$failuresKey]);
+            LocalLog::write('error', 'Consumer handler failed, sending message to DLQ', $context);
+            $message->nack(false);
+            return;
+        }
+
+        $this->failures[$failuresKey] = $failures + 1;
+        $delay = $this->retryDelays[min($failures, count($this->retryDelays) - 1)] ?? 0;
+        LocalLog::write('warning', 'Consumer handler failed, requeueing', $context + ['wait_seconds' => $delay]);
+
+        Sleep::for($delay)->seconds();
+        $message->nack(true);
+    }
+
+    /**
+     * Veces que el broker ya había entregado el mensaje. `x-delivery-count` solo existe en las
+     * colas quorum, y `x-death` no crece al reencolar: por eso se cuenta además en memoria.
+     */
+    private function redeliveries(AMQPMessage $message): int
     {
         $headers = $message->has('application_headers') ? $message->get('application_headers')->getNativeData() : [];
-        $deathCount = 0;
-        foreach ($headers['x-death'] ?? [] as $death) {
-            $deathCount += (int) ($death['count'] ?? 0);
-        }
 
-        Log::channel('single')->warning('Consumer handler failed', [
-            'message_id' => $messageId,
-            'retries' => $deathCount,
-            'error' => $e->getMessage(),
-        ]);
-
-        if ($deathCount >= $this->maxRetries) {
-            // Exhausted retries → send to DLQ.
-            $message->nack(false);
-        } else {
-            $message->nack(true);
-        }
+        return max(
+            (int) ($headers['x-delivery-count'] ?? 0),
+            (int) array_sum(array_column($headers['x-death'] ?? [], 'count')),
+        );
     }
 
     private function installSignalHandlers(): void

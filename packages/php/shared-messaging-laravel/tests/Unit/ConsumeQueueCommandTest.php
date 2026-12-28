@@ -3,12 +3,15 @@
 declare(strict_types=1);
 
 use Illuminate\Console\OutputStyle;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
 use Maya\Messaging\Console\ConsumeQueueCommand;
 use Maya\Messaging\Exceptions\UnrecoverableIngestionException;
 use Maya\Messaging\Support\AmqpConsumer;
 use Mockery as m;
+use PhpAmqpLib\Exception\AMQPConnectionClosedException;
 use PhpAmqpLib\Message\AMQPMessage;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
@@ -214,40 +217,20 @@ it('rethrows QueryException so AmqpConsumer NACKs and retries', function (): voi
 });
 
 // ---------------------------------------------------------------------------
-// Tests: unexpected Throwable → drop, report()
+// Tests: unexpected Throwable → report() and rethrow so the message is never lost
 // ---------------------------------------------------------------------------
 
-it('drops unexpected Throwable and returns SUCCESS (no rethrow)', function (): void {
-    $exception = new \RuntimeException('unexpected boom');
-    $command = makeCommand(ingestException: $exception);
+it('relanza cualquier error inesperado para que el mensaje no se pierda', function (Throwable $error): void {
+    Exceptions::fake();
 
-    $exitCode = runCommandWithPayload($command, ['x' => 1]);
+    expect(fn () => runCommandWithPayload(makeCommand(ingestException: $error), ['x' => 1]))->toThrow($error);
 
-    expect($exitCode)->toBe(\Illuminate\Console\Command::SUCCESS);
-});
-
-it('logs an error when dropping an unexpected Throwable', function (): void {
-    $errorMessages = [];
-
-    Log::shouldReceive('error')
-        ->atLeast()->once()
-        ->andReturnUsing(function (string $message) use (&$errorMessages): void {
-            $errorMessages[] = $message;
-        });
-    Log::shouldReceive('warning')->zeroOrMoreTimes();
-
-    $exception = new \RuntimeException('unexpected boom');
-    $command = makeCommand(ingestException: $exception);
-
-    runCommandWithPayload($command, ['x' => 1]);
-
-    $matched = array_filter(
-        $errorMessages,
-        fn (string $m) => str_contains($m, 'unexpected') || str_contains($m, 'dropping'),
-    );
-
-    expect($matched)->not->toBeEmpty();
-});
+    Exceptions::assertReported($error::class);
+})->with([
+    'PDOException' => [new PDOException('server closed the connection')],
+    'bloqueo de caché' => [new LockTimeoutException],
+    'fallo de programación' => [new TypeError('null donde iba un texto')],
+]);
 
 // ---------------------------------------------------------------------------
 // Tests: flush() is called after consume loop
@@ -270,4 +253,17 @@ it('calls flush() even after a successful message delivery', function (): void {
     runCommandWithPayload($command, ['e' => 'evt']);
 
     expect($flushCalled)->toBeTrue();
+});
+
+it('vacía el buffer aunque el bucle termine con un error, y no lo oculta', function (): void {
+    $flushCalled = false;
+    $command = makeCommand(flushCalled: $flushCalled);
+    $command->setLaravel(app());
+    $command->setOutput(makeOutputStyle());
+
+    $consumer = m::mock(AmqpConsumer::class);
+    $consumer->shouldReceive('consume')->once()->andThrow(new AMQPConnectionClosedException('Broken pipe'));
+
+    expect(fn () => $command->handle($consumer))->toThrow(AMQPConnectionClosedException::class)
+        ->and($flushCalled)->toBeTrue();
 });

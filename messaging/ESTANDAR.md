@@ -85,7 +85,10 @@ Permisos que recibe cada servicio (los deriva el generador):
   `timestamp` (segundos), `app_id`, cabecera `x-maya-schema-version: 1`. Las pone el paquete.
 - Consumidor idempotente por `message_id` (Redis, 24 h). Una notificación multicanal comparte
   `message_id` en todas sus copias.
-- Reintentos: `nack(requeue)` hasta 3 veces; después, DLQ.
+- Reintentos: `nack(requeue)` hasta 3 veces, esperando antes de cada una 5, 15 y 30 s; después, DLQ.
+  Van a la DLQ sin reintentar los mensajes que no son un objeto JSON y los errores que se repetirían
+  igual (fallos de programación o de datos). Un consumidor solo descarta (ACK) lo que lanza
+  `UnrecoverableIngestionException`; si pierde la conexión, termina con error para que se reinicie.
 - Payloads: contrato en `rabbitmq-contracts.md`. Un cambio incompatible sube
   `x-maya-schema-version` y convive con la versión anterior mientras haya consumidores antiguos.
 
