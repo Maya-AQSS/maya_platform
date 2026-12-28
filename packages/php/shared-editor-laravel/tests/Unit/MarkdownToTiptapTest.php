@@ -56,6 +56,25 @@ it('converts a bullet list', function () {
     expect($list['content'])->toHaveCount(2);
 });
 
+it('parte una lista que mezcla tareas y puntos normales', function (string $markdown, array $expected) {
+    $lists = array_map(
+        fn (array $list) => [$list['type'], $list['attrs']['start'] ?? 1, array_column($list['content'], 'type')],
+        MarkdownToTiptap::convert($markdown),
+    );
+    expect($lists)->toBe($expected);
+})->with([
+    'viñetas' => ["- [ ] a\n- [x] b\n- c\n- [ ] d", [
+        ['taskList', 1, ['taskItem', 'taskItem']],
+        ['bulletList', 1, ['listItem']],
+        ['taskList', 1, ['taskItem']],
+    ]],
+    'numerada' => ["4. a\n5. [ ] b\n6. c", [
+        ['orderedList', 4, ['listItem']],
+        ['taskList', 1, ['taskItem']],
+        ['orderedList', 6, ['listItem']],
+    ]],
+]);
+
 it('converts a fenced code block keeping markdown literal inside', function () {
     $content = MarkdownToTiptap::convert("```\n## not a heading\n```");
     $code = findNode($content, 'codeBlock');

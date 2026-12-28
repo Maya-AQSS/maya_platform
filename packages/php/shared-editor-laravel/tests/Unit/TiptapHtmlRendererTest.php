@@ -306,6 +306,22 @@ final class TiptapHtmlRendererTest extends TestCase
         $this->assertStringContainsString('fallback', $html);
     }
 
+    public function test_12b_unknown_block_keeps_its_nested_blocks(): void
+    {
+        $html = self::render(['type' => 'doc', 'content' => [[
+            'type' => 'details',
+            'content' => [
+                ['type' => 'detailsSummary', 'content' => [['type' => 'text', 'text' => 'título']]],
+                ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'dentro']]],
+            ],
+        ]]]);
+
+        $this->assertSame(
+            '<div data-node-type="details"><div data-node-type="detailsSummary">título</div><p>dentro</p></div>',
+            $html,
+        );
+    }
+
     // ─── test_13: table with header and body ────────────────────────────────
 
     public function test_13_renders_table_with_header_and_body(): void

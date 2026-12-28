@@ -91,8 +91,26 @@ final class TiptapHtmlRenderer
             'hardBreak' => '<br>',
             'iframe' => self::renderIframe($attrs),
             'alert' => self::renderAlert($attrs, $content),
-            default => '<div data-node-type="'.self::escape($type).'"'.$styleAttr.'>'.$inline.'</div>',
+            default => '<div data-node-type="'.self::escape($type).'"'.$styleAttr.'>'.self::renderUnknownContent($content).'</div>',
         };
+    }
+
+    /**
+     * Un bloque desconocido puede llevar texto suelto u otros bloques.
+     *
+     * @param  array<int, array<string, mixed>>  $content
+     */
+    private static function renderUnknownContent(array $content): string
+    {
+        $out = '';
+        foreach ($content as $child) {
+            if (! is_array($child)) {
+                continue;
+            }
+            $out .= ($child['type'] ?? 'text') === 'text' ? self::renderInline([$child]) : self::renderNode($child);
+        }
+
+        return $out;
     }
 
     /**

@@ -86,6 +86,11 @@ final class MarkdownToTiptap
 
                 continue;
             }
+            if ($child instanceof ListBlock) {
+                array_push($out, ...self::lists($child));
+
+                continue;
+            }
             $node = self::block($child);
             if ($node !== null) {
                 $out[] = $node;
@@ -107,7 +112,6 @@ final class MarkdownToTiptap
                 'content' => self::inlines($node),
             ],
             $node instanceof Paragraph => ['type' => 'paragraph', 'content' => self::inlines($node)],
-            $node instanceof ListBlock => self::list($node),
             $node instanceof BlockQuote => ['type' => 'blockquote', 'content' => self::blocks($node)],
             $node instanceof FencedCode => self::code($node->getLiteral()),
             $node instanceof IndentedCode => self::code($node->getLiteral()),
@@ -196,34 +200,36 @@ final class MarkdownToTiptap
     }
 
     /**
-     * @return array<string, mixed>
+     * El esquema del editor no admite un `listItem` en una `taskList`: una lista
+     * que mezcla tareas y puntos normales sale partida en varias, como en el editor.
+     *
+     * @return list<array<string, mixed>>
      */
-    private static function list(ListBlock $node): array
+    private static function lists(ListBlock $node): array
     {
         $data = $node->getListData();
         $ordered = $data->type === ListBlock::TYPE_ORDERED;
+        $number = $data->start ?? 1;
 
-        $items = [];
-        $isTaskList = false;
+        $lists = [];
         foreach ($node->children() as $li) {
             [$item, $isTask] = self::listItem($li);
-            $isTaskList = $isTaskList || $isTask;
-            $items[] = $item;
+            $type = $isTask ? 'taskList' : ($ordered ? 'orderedList' : 'bulletList');
+
+            $last = array_key_last($lists);
+            if ($last === null || $lists[$last]['type'] !== $type) {
+                $list = ['type' => $type, 'content' => []];
+                if ($type === 'orderedList' && $number !== 1) {
+                    $list['attrs'] = ['start' => $number];
+                }
+                $lists[] = $list;
+                $last = array_key_last($lists);
+            }
+            $lists[$last]['content'][] = $item;
+            $number++;
         }
 
-        if ($isTaskList) {
-            return ['type' => 'taskList', 'content' => $items];
-        }
-
-        $list = [
-            'type' => $ordered ? 'orderedList' : 'bulletList',
-            'content' => $items,
-        ];
-        if ($ordered && $data->start !== null && $data->start !== 1) {
-            $list['attrs'] = ['start' => $data->start];
-        }
-
-        return $list;
+        return $lists;
     }
 
     /**
