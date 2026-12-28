@@ -145,6 +145,9 @@ it('no carga imágenes de fuera del documento', function (string $src, string $e
     'ruta local' => ['{fichero}', 'styles.xml'],
     'file://' => ['file://{fichero}', 'styles.xml'],
     'data: que no es una imagen' => ['data:image/png;base64,aG9sYQ==', 'styles.xml'],
+    'SVG incrustado' => ['data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=', 'styles.xml'],
+    'SVG que dice ser PNG' => ['data:image/png;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=', 'styles.xml'],
+    'WebP, que PhpWord no lee' => ['data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'styles.xml'],
     'URL, que queda como enlace' => ['https://ejemplo.test/a.png?x=1&amp;y=2', 'Target="https://ejemplo.test/a.png?x=1&amp;y=2"'],
 ]);
 

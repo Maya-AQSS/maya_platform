@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use Maya\Editor\Renderers\TiptapHtmlRenderer;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -518,19 +519,79 @@ final class TiptapHtmlRendererTest extends TestCase
             'content' => [['type' => 'image', 'attrs' => ['src' => 'javascript:alert(1)']]],
         ]);
         $this->assertStringNotContainsString('<img', $js);
+    }
 
-        // Legitimate srcs (https + inline data:image) still render.
-        $https = self::render([
-            'type' => 'doc',
-            'content' => [['type' => 'image', 'attrs' => ['src' => 'https://example.com/a.png', 'alt' => 'a']]],
-        ]);
-        $this->assertStringContainsString('<img src="https://example.com/a.png"', $https);
+    /** @return array<string, array{0: string, 1: string}> */
+    public static function embeddedImages(): array
+    {
+        return [
+            'PNG' => ['image/png', 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='],
+            'JPEG' => ['image/jpeg', '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA='],
+            'GIF' => ['image/gif', 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'],
+            'WebP' => ['image/webp', 'UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'],
+        ];
+    }
 
-        $dataImg = self::render([
-            'type' => 'doc',
-            'content' => [['type' => 'image', 'attrs' => ['src' => 'data:image/png;base64,iVBORw0KGgo=']]],
-        ]);
-        $this->assertStringContainsString('data:image/png;base64', $dataImg);
+    #[DataProvider('embeddedImages')]
+    public function test_17_embedded_image_is_kept_with_its_real_type(string $type, string $base64): void
+    {
+        $image = fn (string $src): string => self::render(['type' => 'doc', 'content' => [['type' => 'image', 'attrs' => ['src' => $src, 'alt' => 'a']]]]);
+        $expected = '<img src="data:'.$type.';base64,'.$base64.'" alt="a">';
+
+        $this->assertSame($expected, $image("data:{$type};base64,{$base64}"));
+        $this->assertSame($expected, $image("data:image/svg+xml;charset=utf-8;base64,{$base64}"));
+    }
+
+    /** @return array<string, array{0: string, 1: string}> */
+    public static function rejectedImages(): array
+    {
+        $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
+        $link = fn (string $src): string => '<a href="'.$src.'">foto</a>';
+
+        return [
+            'SVG' => ['data:image/svg+xml;base64,'.base64_encode($svg), ''],
+            'SVG que dice ser PNG' => ['data:image/png;base64,'.base64_encode($svg), ''],
+            'SVG sin base64' => ['data:image/svg+xml;utf8,'.$svg, ''],
+            'BMP' => ['data:image/bmp;base64,'.base64_encode('BM'.pack('VvvV', 58, 0, 0, 54).pack('VVVvvVVVVVV', 40, 1, 1, 1, 24, 0, 4, 0, 0, 0, 0)."\0\0\0\0"), ''],
+            'base64 roto' => ['data:image/png;base64,%%%', ''],
+            'fichero' => ['file:///srv/a.png', ''],
+            'ruta absoluta' => ['/srv/a.png', ''],
+            'ruta relativa' => ['../a.png', ''],
+            'sin protocolo' => ['//ejemplo.test/a.png', ''],
+            'otra web' => ['https://ejemplo.test/a.png', $link('https://ejemplo.test/a.png')],
+            'nuestro nombre dentro de otro' => ['https://api.test.ejemplo.test/media/a.png', $link('https://api.test.ejemplo.test/media/a.png')],
+            'nuestro nombre como usuario' => ['https://api.test@ejemplo.test/media/a.png', $link('https://api.test@ejemplo.test/media/a.png')],
+            'otra ruta nuestra' => ['https://api.test/privado', $link('https://api.test/privado')],
+            'una carpeta que empieza igual' => ['https://api.test/media-privada/a.png', $link('https://api.test/media-privada/a.png')],
+            'salirse de la carpeta' => ['https://api.test/media/../privado', $link('https://api.test/media/../privado')],
+            'salirse con escapes' => ['https://api.test/media/%2e%2E/privado', $link('https://api.test/media/%2e%2E/privado')],
+            'barra invertida' => ['https://api.test/media/\\ejemplo.test/a.png', $link('https://api.test/media/\\ejemplo.test/a.png')],
+        ];
+    }
+
+    #[DataProvider('rejectedImages')]
+    public function test_17_image_from_elsewhere_is_not_loaded(string $src, string $expected): void
+    {
+        $nodes = [['type' => 'image', 'attrs' => ['src' => $src, 'alt' => 'foto']]];
+
+        $this->assertSame($expected, TiptapHtmlRenderer::renderNodes($nodes, ['https://api.test/media', '', '/']));
+    }
+
+    public function test_17_images_of_the_app_are_kept_at_any_depth(): void
+    {
+        $src = 'https://api.test/media/0198c1d2-aaaa-7bbb-8ccc-0123456789ab?ct=document&ci=5&token=abc123';
+        $image = ['type' => 'image', 'attrs' => ['src' => $src, 'alt' => 'foto']];
+        $doc = ['type' => 'doc', 'content' => [
+            $image,
+            ['type' => 'paragraph', 'content' => [$image]],
+            ['type' => 'table', 'content' => [['type' => 'tableRow', 'content' => [['type' => 'tableCell', 'content' => [
+                ['type' => 'bulletList', 'content' => [['type' => 'listItem', 'content' => [['type' => 'blockquote', 'content' => [$image]]]]]],
+            ]]]]]],
+        ]];
+        $img = '<img src="'.htmlspecialchars($src).'" alt="foto">';
+
+        $this->assertSame(3, substr_count(TiptapHtmlRenderer::renderDoc($doc, ['https://api.test/media/']), $img));
+        $this->assertStringNotContainsString('<img', TiptapHtmlRenderer::renderDoc($doc));
     }
 
     // ─── test_18: list item with bold + code ────────────────────────────────
@@ -701,7 +762,7 @@ final class TiptapHtmlRendererTest extends TestCase
             ],
         ]]]);
 
-        $this->assertSame('<p>antes <img src="https://ejemplo.test/a.png" alt="foto"> después</p>', $html);
+        $this->assertSame('<p>antes <a href="https://ejemplo.test/a.png">foto</a> después</p>', $html);
     }
 
     // ─── test_25: ordered list start ────────────────────────────────────────

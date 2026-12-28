@@ -31,7 +31,7 @@ function parityFixtures(): array
 it('renders fixtures with the same semantic fingerprint as the JS static renderer', function (array $doc, ?array $expected) {
     expect($expected)->not->toBeNull('missing JS fingerprint — regenerate fingerprints.json');
 
-    $html = TiptapHtmlRenderer::renderDoc($doc);
+    $html = TiptapHtmlRenderer::renderDoc($doc, ['/uploads']);
 
     expect(Fingerprint::of($html))->toEqual($expected);
 })->with('parityFixtures');

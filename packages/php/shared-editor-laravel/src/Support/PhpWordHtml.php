@@ -14,15 +14,13 @@ use RuntimeException;
  *
  * PhpWord espera XML (un `<br>` sin cerrar le impide leer el documento entero),
  * lanza una excepción con algunos anidamientos y descarga por su cuenta cualquier
- * `<img>`. Aquí solo pasan las imágenes incrustadas (`data:image/*`); las demás
- * quedan como enlace o texto alternativo.
+ * `<img>`. Aquí solo pasan las imágenes incrustadas ({@see EmbeddedImage}); las
+ * demás quedan como enlace o texto alternativo.
  *
  * @internal
  */
 final class PhpWordHtml
 {
-    private const IMAGE_TYPES = [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_GIF, IMAGETYPE_BMP];
-
     /** @var list<string> */
     private array $imageFiles = [];
 
@@ -99,12 +97,9 @@ final class PhpWordHtml
 
     private function embeddedImageFile(string $src): ?string
     {
-        if (preg_match('#^data:image/[^,]*;base64,#i', $src, $prefix) !== 1) {
-            return null;
-        }
-        $binary = base64_decode(substr($src, strlen($prefix[0])), true);
-        $info = $binary === false ? false : @getimagesizefromstring($binary);
-        if ($info === false || ! in_array($info[2], self::IMAGE_TYPES, true)) {
+        $image = EmbeddedImage::fromDataUri($src);
+        // PhpWord no lee WebP.
+        if ($image === null || $image->type === IMAGETYPE_WEBP) {
             return null;
         }
 
@@ -113,7 +108,7 @@ final class PhpWordHtml
             throw new RuntimeException('Unable to allocate temp file for a .docx image.');
         }
         $this->imageFiles[] = $file;
-        file_put_contents($file, $binary);
+        file_put_contents($file, $image->contents);
 
         return $file;
     }
