@@ -64,6 +64,12 @@ final class AuditRedactor
         }
 
         $decoded = json_decode($value);
+
+        // Es JSON, pero PHP no lo puede leer (demasiados niveles, un escape roto): no se sabe qué lleva.
+        if (! in_array(json_last_error(), [JSON_ERROR_NONE, JSON_ERROR_SYNTAX], true)) {
+            return self::REDACTED;
+        }
+
         $redacted = self::redactValue($decoded, $lowerKeys);
 
         return serialize($redacted) === serialize($decoded)
