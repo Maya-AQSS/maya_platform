@@ -8,7 +8,7 @@ declare(strict_types=1);
  *   php fake-broker.php ack,drop,nack,404
  *
  * Aplica una respuesta por mensaje recibido, en orden, y `ack` a los que sobren: `drop` corta la
- * conexión sin responder y `404` cierra el canal. Escribe el puerto en la primera línea y después
+ * conexión sin responder, `404` cierra el canal y `return` lo devuelve por no tener cola. Escribe el puerto en la primera línea y después
  * una línea JSON por mensaje.
  */
 
@@ -71,7 +71,7 @@ while ($socket = stream_socket_accept($servidor, -1)) {
         if ($tipo === 2) {
             $propiedades = new AMQPMessage();
             $propiedades->load_properties(new AMQPBufferReader(substr($cuerpo, 12)));
-            $mensaje += ['message_id' => $propiedades->get('message_id'), 'pendiente' => unpack('J', $cuerpo, 4)[1], 'body' => ''];
+            $mensaje += ['message_id' => $propiedades->get('message_id'), 'propiedades' => $cuerpo, 'pendiente' => unpack('J', $cuerpo, 4)[1], 'body' => ''];
         } elseif ($tipo === 3) {
             $mensaje['body'] .= $cuerpo;
         }
@@ -80,7 +80,8 @@ while ($socket = stream_socket_accept($servidor, -1)) {
             continue;
         }
 
-        unset($mensaje['pendiente']);
+        $propiedades = $mensaje['propiedades'];
+        unset($mensaje['pendiente'], $mensaje['propiedades']);
         echo json_encode($mensaje), "\n";
         $etiqueta++;
 
@@ -93,6 +94,13 @@ while ($socket = stream_socket_accept($servidor, -1)) {
             case '404':
                 $metodo($socket, $canal, 20, 40, pack('n', 404) . "\x09NOT_FOUND" . pack('nn', 60, 40));
                 break;
+            case 'return':
+                $texto = fn (string $valor): string => chr(strlen($valor)) . $valor;
+                $metodo($socket, $canal, 60, 50, pack('n', 312) . $texto('NO_ROUTE') . $texto($mensaje['exchange']) . $texto($mensaje['routing_key']));
+                foreach ([2 => $propiedades, 3 => $mensaje['body']] as $tipoDevuelto => $contenido) {
+                    fwrite($socket, pack('CnN', $tipoDevuelto, $canal, strlen($contenido)) . $contenido . "\xCE");
+                }
+                // Sin break: RabbitMQ confirma también lo que devuelve.
             default:
                 $metodo($socket, $canal, 60, 80, pack('JC', $etiqueta, 0));
         }

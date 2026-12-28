@@ -37,11 +37,15 @@ class RabbitMQPublisher implements MessagePublisher
 {
     private const CONFIRM_TIMEOUT = 3.0;
 
+    private const REJECTED = 'RabbitMQ no aceptó el mensaje (nack) o no llega a ninguna cola.';
+
     /**
      * Mensajes enviados y aún sin confirmar, por spl_object_id(). Se guarda también el mensaje: si
      * se liberase, PHP podría dar su id a otro.
      *
-     * @var array<int, array{message: AMQPMessage, exchange: string, routingKey: string, payload: array, properties: array}>
+     * `returned`: el broker lo devolvió porque no llega a ninguna cola (opción `mandatory`).
+     *
+     * @var array<int, array{message: AMQPMessage, exchange: string, routingKey: string, payload: array, properties: array, returned?: true}>
      */
     private array $unconfirmed = [];
 
@@ -106,8 +110,14 @@ class RabbitMQPublisher implements MessagePublisher
     {
         try {
             if ($this->publisherConfirm) {
+                $channel->set_return_listener($this->markReturned(...));
                 $channel->set_ack_handler(function (AMQPMessage $acked): void {
-                    unset($this->unconfirmed[spl_object_id($acked)]);
+                    $id = spl_object_id($acked);
+
+                    // El broker también confirma los mensajes que acaba de devolver.
+                    if (!isset($this->unconfirmed[$id]['returned'])) {
+                        unset($this->unconfirmed[$id]);
+                    }
                 });
             }
 
@@ -121,10 +131,10 @@ class RabbitMQPublisher implements MessagePublisher
             if (!$this->publisherConfirm) {
                 unset($this->unconfirmed[spl_object_id($message)]);
             } elseif (app()->runningInConsole()) {
-                $channel->wait_for_pending_acks(self::CONFIRM_TIMEOUT);
+                $channel->wait_for_pending_acks_returns(self::CONFIRM_TIMEOUT);
 
                 if (isset($this->unconfirmed[spl_object_id($message)])) {
-                    throw new RuntimeException('RabbitMQ rechazó el mensaje (nack).');
+                    throw new RuntimeException(self::REJECTED);
                 }
             } else {
                 $this->confirmAfterResponse($channel);
@@ -134,6 +144,15 @@ class RabbitMQPublisher implements MessagePublisher
             $this->factory->discardPublisherChannel();
 
             throw $e;
+        }
+    }
+
+    private function markReturned(int $code, string $text, string $exchange, string $routingKey, AMQPMessage $returned): void
+    {
+        foreach ($this->unconfirmed as $id => $pending) {
+            if ($pending['message']->get('message_id') === $returned->get('message_id')) {
+                $this->unconfirmed[$id]['returned'] = true;
+            }
         }
     }
 
@@ -147,10 +166,10 @@ class RabbitMQPublisher implements MessagePublisher
         }
 
         app()->terminating(function (): void {
-            $error = 'RabbitMQ rechazó el mensaje (nack).';
+            $error = self::REJECTED;
 
             try {
-                $this->awaitingChannel?->wait_for_pending_acks(self::CONFIRM_TIMEOUT);
+                $this->awaitingChannel?->wait_for_pending_acks_returns(self::CONFIRM_TIMEOUT);
             } catch (Throwable $e) {
                 $error = $e->getMessage();
                 $this->factory->discardPublisherChannel();

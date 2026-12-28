@@ -17,7 +17,7 @@ final class FakeBroker
     /** @var resource */
     private $output;
 
-    /** @param  string  ...$responses  ack, nack, drop o 404; una por mensaje */
+    /** @param  string  ...$responses  ack, nack, drop, 404 o return; una por mensaje */
     public function __construct(string ...$responses)
     {
         $process = proc_open(
@@ -35,7 +35,7 @@ final class FakeBroker
         $this->port = (int) fgets($this->output);
     }
 
-    /** @return array{exchange: string, routing_key: string, message_id: string, body: string} */
+    /** @return array{exchange: string, routing_key: string, message_id: string, user_id: string, body: string} */
     public function next(): array
     {
         return json_decode((string) fgets($this->output), true, flags: JSON_THROW_ON_ERROR);

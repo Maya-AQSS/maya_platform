@@ -154,6 +154,14 @@ it('en consola, un mensaje rechazado por el broker es un fallo', function (): vo
     $publicador->publish('maya.audit', 'a.b.c', []);
 });
 
+it('con `mandatory`, un mensaje que no llega a ninguna cola es un fallo hasta que la haya', function (): void {
+    $broker = new FakeBroker('return', 'ack');
+    $publicador = new RabbitMQPublisher(conexion($broker->port), 'app', publisherConfirm: true, mandatory: true);
+
+    expect(fn () => $publicador->publish('maya.audit', 'a.b.c', ['n' => 1], ['message_id' => 'm1']))->toThrow(RuntimeException::class, 'ninguna cola');
+    $publicador->publish('maya.audit', 'a.b.c', ['n' => 1], ['message_id' => 'm1']);
+});
+
 it('en una petición web reintenta lo que el broker no confirma, después de responder', function (string $respuesta): void {
     Queue::fake();
     comoPeticionWeb();
@@ -177,7 +185,7 @@ it('en una petición web reintenta lo que el broker no confirma, después de res
     Queue::pushed(RetryAmqpPublishJob::class)->first()->handle($otro);
 
     expect($reintento)->toBe(['maya.audit', 'a.b.perdido', ['n' => 2], ['message_id' => $perdido['message_id']]]);
-})->with(['rechazado' => 'nack', 'canal cerrado' => '404', 'conexión cortada' => 'drop']);
+})->with(['rechazado' => 'nack', 'canal cerrado' => '404', 'conexión cortada' => 'drop', 'sin cola' => 'return']);
 
 it('en una petición web no olvida lo pendiente si la conexión se corta entre medias', function (): void {
     Queue::fake();
