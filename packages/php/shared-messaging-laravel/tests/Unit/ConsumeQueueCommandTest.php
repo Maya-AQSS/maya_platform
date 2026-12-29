@@ -173,6 +173,20 @@ it('does not rethrow UnrecoverableIngestionException (consumer ACKs = drop)', fu
     expect($exitCode)->toBe(\Illuminate\Console\Command::SUCCESS);
 });
 
+it('los avisos no copian los nombres de campo que no lo parecen', function (Throwable $error): void {
+    config(['logging.default' => 'memoria', 'logging.channels.memoria' => ['driver' => 'monolog', 'handler' => TestHandler::class]]);
+
+    try {
+        runCommandWithPayload(makeCommand(ingestException: $error), ['action' => 1, 'ana@example.org' => 2]);
+    } catch (RuntimeException) {
+    }
+
+    expect(Log::channel('memoria')->getLogger()->getHandlers()[0]->getRecords()[0]->context['payload_keys'])->toBe(['action', '(otros: 1)']);
+})->with([
+    'al descartar' => [new UnrecoverableIngestionException('falta un campo')],
+    'al fallar' => [new RuntimeException('error inesperado')],
+]);
+
 it('logs a warning when dropping an UnrecoverableIngestionException', function (): void {
     Log::shouldReceive('warning')
         ->once()

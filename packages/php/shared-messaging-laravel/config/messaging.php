@@ -55,7 +55,8 @@ return [
     ],
 
     'consumer' => [
-        // Los mensajes más grandes van a la DLQ sin abrirlos. Al subirlo, subir también la memoria del worker.
+        // Los mensajes más grandes van a la DLQ sin abrirlos. Una app que reciba mensajes válidos mayores
+        // (maya_audit) fija aquí su tope y da memoria a su consumidor: abiertos ocupan hasta 50 veces más.
         'max_message_bytes' => (int) env('MAYA_MESSAGING_MAX_MESSAGE_BYTES', 1_048_576),
     ],
 

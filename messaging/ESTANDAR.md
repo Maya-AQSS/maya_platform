@@ -87,7 +87,10 @@ Permisos que recibe cada servicio (los deriva el generador):
   `user_id`.
 - Consumidor idempotente por `message_id` (Redis, 24 h). Una notificación multicanal comparte
   `message_id` en todas sus copias.
-- Tamaño: un mensaje de más de 1 MB (`MAYA_MESSAGING_MAX_MESSAGE_BYTES`) va a la DLQ sin abrirlo.
+- Tamaño: un mensaje de más de 1 MB (`MAYA_MESSAGING_MAX_MESSAGE_BYTES`) va a la DLQ sin abrirlo. Basta
+  para logs y avisos. `audit.ingest` recibe bloques enteros de maya_dms (hasta 4,4 MB medidos), así que
+  maya_audit fija su propio tope. Quien lo suba, que suba también la memoria del consumidor: un JSON de
+  objetos pequeños ocupa unas 50 veces su tamaño.
 - Base de datos o caché caídas: el consumidor retiene lo que tenía repartido (`prefetch`) y espera a que
   vuelvan, sin gastar intentos; el resto sigue en la cola. RabbitMQ corta a los 30 min un mensaje sin
   confirmar: el consumidor se reinicia y sigue igual.

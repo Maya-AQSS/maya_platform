@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Log;
 use Maya\Messaging\Exceptions\UnrecoverableIngestionException;
 use Maya\Messaging\Support\AmqpConsumer;
 use Maya\Messaging\Support\DatabaseError;
+use Maya\Messaging\Support\MessageBody;
 use PhpAmqpLib\Message\AMQPMessage;
 
 /**
@@ -109,7 +110,7 @@ abstract class ConsumeQueueCommand extends Command
                     Log::warning(static::class . ': dropping unrecoverable message', [
                         'message_id'   => $message->has('message_id') ? $message->get('message_id') : null,
                         'error'        => $e->getMessage(),
-                        'payload_keys' => array_keys($payload),
+                        'payload_keys' => MessageBody::fieldNames($payload),
                     ]);
                 } catch (QueryException $e) {
                     Log::error(static::class . ': database error', [
@@ -119,7 +120,7 @@ abstract class ConsumeQueueCommand extends Command
                 } catch (\Throwable $e) {
                     Log::error(static::class . ': unexpected error', [
                         'error'        => DatabaseError::messageWithoutValues($e),
-                        'payload_keys' => array_keys($payload),
+                        'payload_keys' => MessageBody::fieldNames($payload),
                     ]);
                     report($e);
                     throw $e;

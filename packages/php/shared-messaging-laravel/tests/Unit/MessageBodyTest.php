@@ -30,3 +30,13 @@ it('un reintento con caracteres nulos también se puede encolar', function (): v
 
     (new RetryAmqpPublishJob('maya.audit', 'a.b.c', ['metadata' => ["\0clave" => "a\0b"]]))->handle($broker);
 });
+
+it('al log van los nombres de campo reconocibles y, del resto, cuántos hay', function (): void {
+    $payload = ['action' => 1, 'entity_id' => 2, '99999999R' => 3, 'ana@example.org' => 4, "a\n" => 5, str_repeat('a', 41) => 6, 7 => 7, '' => 8];
+
+    expect(MessageBody::fieldNames($payload))->toBe(['action', 'entity_id', '(otros: 6)'])
+        ->and(MessageBody::fieldNames(['action' => 1]))->toBe(['action'])
+        ->and(MessageBody::fieldNames([]))->toBe([])
+        ->and(MessageBody::fieldNames(array_fill_keys(array_map(fn (int $n): string => "campo_{$n}", range(1, 5000)), 1)))
+        ->toHaveCount(31)->toContain('(otros: 4970)');
+});

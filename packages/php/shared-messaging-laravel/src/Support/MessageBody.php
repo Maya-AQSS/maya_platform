@@ -24,4 +24,22 @@ final class MessageBody
             ? (string) preg_replace('/(\\\\(?!u0000).)|\\\\u0000/s', '$1', $json)
             : $json;
     }
+
+    /**
+     * Nombres de los campos, para el log. Los escribe quien publica: solo salen los que parecen un
+     * nombre de campo, y del resto, cuántos son.
+     *
+     * @param  array<array-key, mixed>  $payload
+     * @return list<string>
+     */
+    public static function fieldNames(array $payload): array
+    {
+        $names = array_slice(array_values(array_filter(
+            array_keys($payload),
+            static fn (int|string $name): bool => preg_match('/^[a-z_][a-z0-9_]{0,39}$/iD', (string) $name) === 1,
+        )), 0, 30);
+        $others = count($payload) - count($names);
+
+        return $others > 0 ? [...$names, "(otros: {$others})"] : $names;
+    }
 }
