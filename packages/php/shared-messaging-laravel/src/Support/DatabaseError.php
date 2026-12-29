@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Maya\Messaging\Support;
 
+use Illuminate\Database\LostConnectionDetector;
 use Illuminate\Database\QueryException;
 use PDOException;
 use Throwable;
@@ -21,6 +22,22 @@ final class DatabaseError
     {
         for ($cause = $e; $cause !== null; $cause = $cause->getPrevious()) {
             if ($cause instanceof PDOException && preg_match(self::DATA_CLASSES, (string) $cause->getCode()) === 1) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * La base no responde, se está parando o no admite más conexiones: el mensaje no tiene la culpa.
+     */
+    public static function isOutage(Throwable $e): bool
+    {
+        for ($cause = $e; $cause !== null; $cause = $cause->getPrevious()) {
+            if ($cause instanceof PDOException
+                && (preg_match('/SQLSTATE\[(08\w{3}|57P0[1-3]|53300)\]/', $cause->getMessage()) === 1
+                    || (new LostConnectionDetector)->causedByLostConnection($cause))) {
                 return true;
             }
         }

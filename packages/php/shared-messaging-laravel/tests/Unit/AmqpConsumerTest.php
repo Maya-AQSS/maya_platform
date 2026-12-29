@@ -193,33 +193,30 @@ it('ACKs a message after successful handler execution', function () {
 
 // ─── Dedup by message_id ──────────────────────────────────────────────────
 
-it('skips and ACKs messages already processed (dedup by message_id)', function () {
-    Cache::put('messaging:seen:already-seen', 1, 86400);
+it('procesa una sola vez un mensaje reentregado', function () {
+    $atendidos = 0;
+    $handler = function () use (&$atendidos) { $atendidos++; };
 
-    $message = makeMessage('{"event":"dup"}', 'already-seen');
-    $message->shouldReceive('ack')->once();
-
-    $handlerCalled = false;
-    [$channel] = mockChannelWithMessage($message);
-    $consumer = makeConsumer($channel);
-    $consumer->consume('test.queue', function () use (&$handlerCalled) {
-        $handlerCalled = true;
-    }, oneShot());
-
-    expect($handlerCalled)->toBeFalse();
+    expect(consumir(['m1' => '{"n":1}'], $handler))->toBe(['m1' => ['ack', 0]])
+        ->and(consumir(['m1' => '{"n":1}'], $handler))->toBe(['m1' => ['ack', 0]])
+        ->and($atendidos)->toBe(1);
 });
 
-it('marks message_id as processed in cache after successful handling', function () {
-    Cache::flush();
+it('no toma por repetido otro mensaje con el mismo identificador', function () {
+    $atendidos = [];
+    $handler = function (array $payload) use (&$atendidos) { $atendidos[] = $payload['app']; };
 
-    $message = makeMessage('{"event":"new"}', 'new-msg-123');
-    $message->shouldReceive('ack')->once();
+    consumir(['m1' => '{"app":"una"}'], $handler);
+    consumir(['m1' => '{"app":"otra"}'], $handler);
 
-    [$channel] = mockChannelWithMessage($message);
-    $consumer = makeConsumer($channel);
-    $consumer->consume('test.queue', fn ($p, $m) => null, oneShot());
+    expect($atendidos)->toBe(['una', 'otra']);
+});
 
-    expect(Cache::has('messaging:seen:new-msg-123'))->toBeTrue();
+it('un entero que no cabe en 64 bits llega con todas sus cifras', function () {
+    $recibido = null;
+    consumir(['m1' => '{"id":12345678901234567890,"n":7}'], function (array $payload) use (&$recibido) { $recibido = $payload; });
+
+    expect($recibido)->toBe(['id' => '12345678901234567890', 'n' => 7]);
 });
 
 // ─── NACK on handler failure ──────────────────────────────────────────────
@@ -275,8 +272,44 @@ it('reintenta los fallos de la base de datos que se pasan solos', function (stri
         }
     });
 
-    expect($finales)->toBe(['m1' => ['ack', 20]])->and(Cache::has('messaging:seen:m1'))->toBeTrue();
-})->with(['sin conexión' => '08006', 'interbloqueo' => '40P01', 'tabla sin migrar' => '42P01']);
+    expect($finales)->toBe(['m1' => ['ack', 20]]);
+})->with(['interbloqueo' => '40P01', 'tabla sin migrar' => '42P01']);
+
+it('con la base caída espera lo que haga falta, sin gastar intentos', function (Throwable $error) {
+    $inicio = now()->getTimestamp();
+    $intentos = 0;
+    $mensajes = array_fill_keys(['a', 'b', 'c'], '{}');
+
+    $finales = consumir($mensajes, function () use (&$intentos, $inicio, $error) {
+        $intentos++;
+        if (now()->getTimestamp() - $inicio < 300) {
+            throw $error;
+        }
+    });
+
+    expect($finales)->toBe(['a' => ['ack', 300], 'b' => ['ack', 300], 'c' => ['ack', 300]])
+        // Un intento cada 5 s, no uno por mensaje.
+        ->and($intentos)->toBe(60 + 3)
+        ->and(array_map(fn ($r) => $r->message, avisos()))->toBe([
+            'Database or cache down, holding AMQP messages',
+            'Database and cache back, resuming AMQP messages',
+        ]);
+})->with([
+    'conexión rechazada' => [falloDePostgres('08006', 'connection to server failed: Connection refused')],
+    'parándose' => [falloDePostgres('57P01', 'FATAL:  terminating connection due to administrator command')],
+    'sin huecos' => [falloDePostgres('53300', 'FATAL:  too many connections')],
+    'envuelto en otra excepción' => [new RuntimeException('no se guardó', previous: falloDePostgres('08006'))],
+]);
+
+it('con la caché caída no descarta ni procesa a ciegas', function () {
+    $inicio = now()->getTimestamp();
+    Cache::shouldReceive('has')->andReturnUsing(fn () => now()->getTimestamp() - $inicio < 20 ? throw new RuntimeException('Connection refused') : false);
+    Cache::shouldReceive('put')->once();
+    $atendidos = 0;
+
+    expect(consumir(['m1' => '{}'], function () use (&$atendidos) { $atendidos++; }))->toBe(['m1' => ['ack', 20]])
+        ->and($atendidos)->toBe(1);
+});
 
 it('cuenta las entregas que indica una cola quorum', function () {
     $finales = consumir(['m1' => ['{}', ['x-delivery-count' => 2]]], fn () => throw new RuntimeException('falla'));

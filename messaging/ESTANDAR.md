@@ -88,6 +88,10 @@ Permisos que recibe cada servicio (los deriva el generador):
 - Consumidor idempotente por `message_id` (Redis, 24 h). Una notificación multicanal comparte
   `message_id` en todas sus copias.
 - Tamaño: un mensaje de más de 1 MB (`MAYA_MESSAGING_MAX_MESSAGE_BYTES`) va a la DLQ sin abrirlo.
+- Base de datos o caché caídas: el consumidor retiene lo que tenía repartido (`prefetch`) y espera a que
+  vuelvan, sin gastar intentos; el resto sigue en la cola. RabbitMQ corta a los 30 min un mensaje sin
+  confirmar: el consumidor se reinicia y sigue igual.
+- Repetidos: se descarta el mismo mensaje entero (identificador y contenido), no otro con el mismo id.
 - Reintentos: hasta 3, tras esperar 5, 15 y 30 s; después, DLQ. Mientras espera, el mensaje se queda
   sin confirmar en el consumidor y los demás siguen procesándose. Van a la DLQ sin reintentar los
   mensajes que no son un objeto JSON y los errores que se repetirían igual: los de programación y los
