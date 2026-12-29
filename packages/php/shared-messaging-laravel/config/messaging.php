@@ -54,6 +54,11 @@ return [
         'mandatory' => (bool) env('MAYA_MESSAGING_MANDATORY', false),
     ],
 
+    'consumer' => [
+        // Los mensajes más grandes van a la DLQ sin abrirlos. Al subirlo, subir también la memoria del worker.
+        'max_message_bytes' => (int) env('MAYA_MESSAGING_MAX_MESSAGE_BYTES', 1_048_576),
+    ],
+
     'retry' => [
         // Cola de Laravel donde se encolan los reintentos de publish (RetryAmqpPublishJob).
         // null → la cola por defecto de la app (QUEUE_CONNECTION); si esta es `rabbitmq`,

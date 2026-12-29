@@ -109,6 +109,20 @@ class AmqpConsumer
             return;
         }
 
+        // Antes de abrirlo: un JSON ocupa en memoria muchas veces su tamaño, y si agota la del proceso
+        // se lleva por delante los demás mensajes que tenía repartidos.
+        $bytes = strlen($message->getBody());
+        $maxBytes = (int) config('messaging.consumer.max_message_bytes', 1_048_576);
+        if ($bytes > $maxBytes) {
+            LocalLog::write('error', 'AMQP message too large, sending to DLQ', [
+                'message_id' => $messageId,
+                'body_bytes' => $bytes,
+                'max_bytes' => $maxBytes,
+            ]);
+            $message->nack(false);
+            return;
+        }
+
         try {
             $payload = json_decode($message->getBody(), associative: true, flags: JSON_THROW_ON_ERROR);
             if (!is_array($payload)) {
@@ -117,7 +131,7 @@ class AmqpConsumer
         } catch (Throwable $e) {
             LocalLog::write('error', 'Invalid JSON in AMQP payload, sending to DLQ', [
                 'message_id' => $messageId,
-                'body_bytes' => strlen($message->getBody()),
+                'body_bytes' => $bytes,
                 'error' => $e->getMessage(),
             ]);
             $message->nack(false);

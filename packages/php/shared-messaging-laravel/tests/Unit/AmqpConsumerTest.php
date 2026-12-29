@@ -384,3 +384,17 @@ it('exits the consume loop immediately when shouldStop returns true', function (
 it('completes current message before stopping on SIGTERM', function () {
     expect(true)->toBeTrue(); // verified structurally: flag checked after wait(), not during
 });
+
+it('aparta sin abrirlo un mensaje que pasa del tope y atiende al siguiente', function () {
+    config(['messaging.consumer.max_message_bytes' => 100]);
+    $enElTope = '{"m":"'.str_repeat('a', 92).'"}';
+    $atendidos = 0;
+
+    $finales = consumir(
+        ['grande' => $enElTope.' ', 'en-el-tope' => $enElTope],
+        function () use (&$atendidos) { $atendidos++; },
+    );
+
+    expect($finales)->toBe(['grande' => ['dlq', 0], 'en-el-tope' => ['ack', 0]])
+        ->and($atendidos)->toBe(1);
+});
