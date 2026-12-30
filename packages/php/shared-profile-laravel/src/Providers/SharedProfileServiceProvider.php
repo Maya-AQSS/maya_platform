@@ -3,6 +3,7 @@
 namespace Maya\Profile\Providers;
 
 use Illuminate\Support\ServiceProvider;
+use Maya\Profile\Console\CheckFdwRelations;
 use Maya\Profile\Repositories\Contracts\AcademicDataReaderInterface;
 use Maya\Profile\Repositories\Contracts\LanguageReaderInterface;
 use Maya\Profile\Repositories\Contracts\LocaleWriterInterface;
@@ -27,7 +28,7 @@ class SharedProfileServiceProvider extends ServiceProvider
     {
         // Por defecto el resolver enriquece el JWT con los permisos
         // resueltos en `maya_authorization` (vía FDW `user_resolved_permissions`).
-        // Si la FDW no está disponible, degrada silenciosamente al passthrough.
+        // Si la FDW no está disponible, degrada al passthrough y lo registra.
         // Las apps que necesiten lógica adicional (DMS añade department,
         // study_type_ids) pueden rebindear este contrato en su propio
         // `AppServiceProvider`.
@@ -37,5 +38,12 @@ class SharedProfileServiceProvider extends ServiceProvider
         $this->app->bindIf(AcademicContextServiceInterface::class, AcademicContextService::class);
         $this->app->bindIf(AcademicDataReaderInterface::class, AcademicDataReader::class);
         $this->app->bindIf(LanguageReaderInterface::class, LanguageReader::class);
+    }
+
+    public function boot(): void
+    {
+        if ($this->app->runningInConsole()) {
+            $this->commands([CheckFdwRelations::class]);
+        }
     }
 }

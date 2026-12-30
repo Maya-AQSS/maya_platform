@@ -19,6 +19,10 @@ namespace Maya\Profile;
  *       $this->loadMigrationsFrom(ProfileMigrations::userPermissions());
  *   }
  *
+ * `academicAssignments()`, `academicCatalogs()` y `languages()` no se pueden cargar solos: sus
+ * primeras migraciones usan el servidor FDW `odoo_server`, que crea `teams()` (y, si falta,
+ * `users()`). Sin él fallan con «server "odoo_server" does not exist».
+ *
  * Política de unificación (ecosistema Maya, todas las apps son read-only;
  * Odoo es el único writer y la única fuente de integridad referencial):
  * - No hay FKs en estas migraciones. Las apps no son writers; Odoo

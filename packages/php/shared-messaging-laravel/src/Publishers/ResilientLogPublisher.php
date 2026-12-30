@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Maya\Messaging\Publishers;
 
-use Illuminate\Support\Facades\Log;
+use Maya\Messaging\Support\LocalLog;
 use Throwable;
 
 /**
@@ -13,9 +13,11 @@ use Throwable;
  *
  * Reutilizable desde cualquier servicio que quiera registrar un fallo
  * estructurado y seguir relanzando o devolviendo la excepción original.
- * Si la publicación AMQP falla, se loggea localmente vía `Log::warning`
- * con la clave estable `maya.logs.publish_failed_after_operation_failure`
- * (útil para monitoring + alertas) y NO se rethrowa.
+ *
+ * Si RabbitMQ falla, {@see LogPublisher} ya deja el evento completo en el log
+ * local (`log.publish_failed`). Cualquier otro error al publicar se anota aquí,
+ * también en local, como `maya.logs.publish_failed_after_operation_failure`, y
+ * NO se relanza.
  */
 final class ResilientLogPublisher
 {
@@ -47,7 +49,7 @@ final class ResilientLogPublisher
                 app: $app,
             );
         } catch (Throwable $publishError) {
-            Log::warning('maya.logs.publish_failed_after_operation_failure', [
+            LocalLog::write('warning', 'maya.logs.publish_failed_after_operation_failure', [
                 'app' => $app,
                 'error_code' => $errorCode,
                 'original_class' => $original::class,
@@ -84,7 +86,7 @@ final class ResilientLogPublisher
                 app: $app,
             );
         } catch (Throwable $publishError) {
-            Log::warning('maya.logs.publish_failed_after_operation_failure', [
+            LocalLog::write('warning', 'maya.logs.publish_failed_after_operation_failure', [
                 'app' => $app,
                 'error_code' => $errorCode,
                 'original_message' => $message,

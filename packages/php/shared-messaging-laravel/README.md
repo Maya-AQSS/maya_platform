@@ -36,7 +36,7 @@ Configuration:
 ```env
 RABBITMQ_HOST=rabbitmq.example.org
 RABBITMQ_USER=guest
-RABBITMQ_PASS=guest
+RABBITMQ_PASSWORD=guest
 ```
 
 ## Features
@@ -47,13 +47,15 @@ Type-safe message dispatch for cross-app event ingestion. Each publisher validat
 
 ### Resilient retry on RabbitMQ disconnect
 
-When RabbitMQ is unavailable, `RetryAmqpPublishJob` buffers failed publishes using Laravel's queue system with exponential backoff:
+When RabbitMQ is unavailable, `RetryAmqpPublishJob` buffers failed publishes using Laravel's queue system with exponential backoff. After a connection failure the broker is not tried again for `RABBITMQ_COOLDOWN` seconds (10 by default, stored in the app cache), so only the first request waits for `RABBITMQ_CONNECTION_TIMEOUT` (1 s):
 
 - **Queue connection**: Configured via `messaging.retry.connection`. Defaults to:
   - `database` in development (if default queue is `rabbitmq`)
   - Your app's default queue in production (typically Redis)
-- **Retry policy**: 5 attempts with backoff `[30s, 60s, 120s, 300s, 600s]` (~17 min total)
-- **Excluded**: `LogPublisher` (high volume, disk-backed already)
+- **Retry policy**: 5 attempts, waiting 30, 60, 120 and 300 s in between (8.5 min); then `failed_jobs`
+- **Duplicates**: every attempt carries the same `message_id`, so consumers drop repeated messages
+- **Publisher confirms** (`MAYA_MESSAGING_CONFIRM`): in console a nack counts as a failed publish. In web requests, confirms are checked after the response is sent and unconfirmed messages are retried
+- **Excluded**: `LogPublisher` (high volume). Logs that cannot be published go to `messaging.logging.fallback_channel`; by default, the app's default channel without its RabbitMQ channels
 
 Configure in `config/messaging.php`:
 

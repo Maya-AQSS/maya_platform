@@ -18,6 +18,8 @@ return [
 
     'forbidden' => 'You are not allowed to perform this action.',
 
+    'unavailable' => 'Access cannot be verified right now. Please try again in a few seconds.',
+
     'user_not_found_or_inactive' => 'Employee not found or inactive.',
 
     'user_not_provisioned' => 'User is not provisioned in the local database.',

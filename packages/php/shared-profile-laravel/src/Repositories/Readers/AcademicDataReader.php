@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace Maya\Profile\Repositories\Readers;
 
+use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Maya\Profile\Repositories\Contracts\AcademicDataReaderInterface;
-use Throwable;
 
 /**
  * Reader compartido del ámbito académico/equipos del usuario.
@@ -31,11 +32,13 @@ use Throwable;
  * service local (caso `maya_authorization`, `maya_dms`).
  *
  * Degradación: cada bloque tiene su propio try/catch. Si una vista FDW no está
- * disponible (test sin tabla, conexión rota, etc.), el campo se devuelve como
- * array vacío — nunca null, nunca lanza.
+ * disponible (test sin tabla, conexión rota, etc.), se registra y el campo se
+ * devuelve como array vacío, nunca null. Solo se captura `QueryException`: los
+ * demás errores son fallos de programación o de la caché y no se ocultan.
  *
- * Cache: TTL 5 min, key `me_academic:{userId}`. Independiente del cache de
- * permisos para permitir invalidaciones disjuntas.
+ * Cache: TTL 5 min, key `me_academic:{userId}`; 30 s si ha fallado algún bloque,
+ * para no dar por «sin asignaciones» lo que era una avería. Independiente del
+ * cache de permisos para permitir invalidaciones disjuntas.
  */
 final class AcademicDataReader implements AcademicDataReaderInterface
 {
@@ -57,22 +60,27 @@ final class AcademicDataReader implements AcademicDataReaderInterface
             return $this->empty();
         }
 
-        try {
-            return Cache::remember(
-                $this->cacheKey($userId),
-                self::CACHE_TTL,
-                fn (): array => array_merge(
-                    [
-                        'study_type_ids' => $this->pluckIds('user_study_types', 'study_type_id', $userId),
-                        'study_ids'      => $this->pluckIds('user_studies', 'study_id', $userId),
-                        'module_ids'     => $this->pluckIds('user_course_modules', 'module_id', $userId),
-                    ],
-                    $this->loadTeamIdsSplit($userId),
-                ),
-            );
-        } catch (Throwable) {
-            return $this->empty();
+        $cached = Cache::get($this->cacheKey($userId));
+        if (is_array($cached)) {
+            return $cached;
         }
+
+        $studyTypes = $this->pluckIds('user_study_types', 'study_type_id', $userId);
+        $studies    = $this->pluckIds('user_studies', 'study_id', $userId);
+        $modules    = $this->pluckIds('user_course_modules', 'module_id', $userId);
+        $teams      = $this->loadTeamIdsSplit($userId);
+
+        $payload = [
+            'study_type_ids' => $studyTypes['rows'],
+            'study_ids'      => $studies['rows'],
+            'module_ids'     => $modules['rows'],
+            'department_ids' => $teams['department_ids'],
+            'team_ids'       => $teams['team_ids'],
+        ];
+
+        Cache::put($this->cacheKey($userId), $payload, $this->ttl($studyTypes, $studies, $modules, $teams));
+
+        return $payload;
     }
 
     /**
@@ -137,11 +145,6 @@ final class AcademicDataReader implements AcademicDataReaderInterface
         $teams        = $this->loadTeamsDetailed($userId);
         $studyTypes   = $this->loadStudyTypes($userId);
 
-        $allOk = $studies['status'] === 'ok'
-            && $modules['status'] === 'ok'
-            && $teams['status'] === 'ok'
-            && $studyTypes['status'] === 'ok';
-
         $payload = [
             'study_types' => $studyTypes['rows'],
             'studies'     => $studies['rows'],
@@ -155,7 +158,7 @@ final class AcademicDataReader implements AcademicDataReaderInterface
             ],
         ];
 
-        Cache::put($cacheKey, $payload, $allOk ? self::CACHE_TTL : self::CACHE_TTL_ERROR);
+        Cache::put($cacheKey, $payload, $this->ttl($studies, $modules, $teams, $studyTypes));
 
         return $payload;
     }
@@ -166,8 +169,7 @@ final class AcademicDataReader implements AcademicDataReaderInterface
     private function loadStudies(string $userId): array
     {
         try {
-            $rows = DB::table('user_studies as us')
-                ->join('studies as s', DB::raw('s.id::text'), '=', DB::raw('us.study_id::text'))
+            $rows = $this->joinByText(DB::table('user_studies as us'), 'studies as s', 's.id', 'us.study_id')
                 ->where('us.user_id', '=', $userId)
                 ->select('s.id', 's.code', 's.name', 's.study_type_id')
                 ->get()
@@ -181,10 +183,8 @@ final class AcademicDataReader implements AcademicDataReaderInterface
                 ->all();
 
             return ['rows' => $rows, 'status' => 'ok'];
-        } catch (QueryException) {
-            // Solo QueryException → vista FDW missing / conexión rota.
-            // Otros Throwables (lógica, type errors) burbujean como bugs reales.
-            return ['rows' => [], 'status' => 'unavailable'];
+        } catch (QueryException $e) {
+            return $this->unavailable('studies', $e);
         }
     }
 
@@ -194,8 +194,7 @@ final class AcademicDataReader implements AcademicDataReaderInterface
     private function loadCourseModules(string $userId): array
     {
         try {
-            $rows = DB::table('user_course_modules as ucm')
-                ->join('course_modules as cm', DB::raw('cm.id::text'), '=', DB::raw('ucm.module_id::text'))
+            $rows = $this->joinByText(DB::table('user_course_modules as ucm'), 'course_modules as cm', 'cm.id', 'ucm.module_id')
                 ->where('ucm.user_id', '=', $userId)
                 ->select('cm.id', 'cm.code', 'cm.name', 'cm.study_id')
                 ->get()
@@ -209,10 +208,8 @@ final class AcademicDataReader implements AcademicDataReaderInterface
                 ->all();
 
             return ['rows' => $rows, 'status' => 'ok'];
-        } catch (QueryException) {
-            // Solo QueryException → vista FDW missing / conexión rota.
-            // Otros Throwables (lógica, type errors) burbujean como bugs reales.
-            return ['rows' => [], 'status' => 'unavailable'];
+        } catch (QueryException $e) {
+            return $this->unavailable('course_modules', $e);
         }
     }
 
@@ -222,15 +219,7 @@ final class AcademicDataReader implements AcademicDataReaderInterface
     private function loadTeamsDetailed(string $userId): array
     {
         try {
-            $query = DB::table('team_members as tm');
-
-            if (DB::connection()->getDriverName() === 'pgsql') {
-                $query->join('teams as t', DB::raw('t.id::text'), '=', DB::raw('tm.team_id::text'));
-            } else {
-                $query->join('teams as t', 't.id', '=', 'tm.team_id');
-            }
-
-            $rows = $query
+            $rows = $this->joinByText(DB::table('team_members as tm'), 'teams as t', 't.id', 'tm.team_id')
                 ->where('tm.user_id', '=', $userId)
                 ->whereNull('t.deleted_at')
                 ->select('t.id', 't.code', 't.name', 't.is_department')
@@ -245,10 +234,8 @@ final class AcademicDataReader implements AcademicDataReaderInterface
                 ->all();
 
             return ['rows' => $rows, 'status' => 'ok'];
-        } catch (QueryException) {
-            // Solo QueryException → vista FDW missing / conexión rota.
-            // Otros Throwables (lógica, type errors) burbujean como bugs reales.
-            return ['rows' => [], 'status' => 'unavailable'];
+        } catch (QueryException $e) {
+            return $this->unavailable('teams', $e);
         }
     }
 
@@ -263,8 +250,7 @@ final class AcademicDataReader implements AcademicDataReaderInterface
     private function loadStudyTypes(string $userId): array
     {
         try {
-            $rows = DB::table('user_study_types as ust')
-                ->join('study_types as st', DB::raw('st.id::text'), '=', DB::raw('ust.study_type_id::text'))
+            $rows = $this->joinByText(DB::table('user_study_types as ust'), 'study_types as st', 'st.id', 'ust.study_type_id')
                 ->where('ust.user_id', '=', $userId)
                 ->distinct()
                 ->select('st.id', 'st.code', 'st.name')
@@ -278,10 +264,8 @@ final class AcademicDataReader implements AcademicDataReaderInterface
                 ->all();
 
             return ['rows' => $rows, 'status' => 'ok'];
-        } catch (QueryException) {
-            // Solo QueryException → vista FDW missing / conexión rota.
-            // Otros Throwables (lógica, type errors) burbujean como bugs reales.
-            return ['rows' => [], 'status' => 'unavailable'];
+        } catch (QueryException $e) {
+            return $this->unavailable('study_types', $e);
         }
     }
 
@@ -304,27 +288,58 @@ final class AcademicDataReader implements AcademicDataReaderInterface
         ];
     }
 
+    /**
+     * @param  array{status: string}  ...$blocks
+     */
+    private function ttl(array ...$blocks): int
+    {
+        return in_array('unavailable', array_column($blocks, 'status'), true) ? self::CACHE_TTL_ERROR : self::CACHE_TTL;
+    }
+
+    /**
+     * @return array{rows: list<never>, status: string}
+     */
+    private function unavailable(string $block, QueryException $e): array
+    {
+        Log::warning('Academic data unavailable', [
+            'block' => $block,
+            'error' => $e->getPrevious()?->getMessage() ?? $e->getMessage(),
+        ]);
+
+        return ['rows' => [], 'status' => 'unavailable'];
+    }
+
+    /**
+     * Join por identificador entre vistas FDW que pueden tiparlo distinto (entero o texto).
+     */
+    private function joinByText(Builder $query, string $table, string $first, string $second): Builder
+    {
+        return $query->getConnection()->getDriverName() === 'pgsql'
+            ? $query->join($table, DB::raw("{$first}::text"), '=', DB::raw("{$second}::text"))
+            : $query->join($table, $first, '=', $second);
+    }
+
     private function detailedCacheKey(string $userId): string
     {
         return "me_academic_detailed:{$userId}";
     }
 
     /**
-     * @return list<string>
+     * @return array{rows: list<string>, status: string}
      */
     private function pluckIds(string $table, string $column, string $userId): array
     {
         try {
-            return DB::table($table)
+            $rows = DB::table($table)
                 ->where('user_id', '=', $userId)
                 ->pluck($column)
                 ->map(static fn (mixed $v): string => (string) $v)
                 ->values()
                 ->all();
-        } catch (QueryException) {
-            return [];
-        } catch (Throwable) {
-            return [];
+
+            return ['rows' => $rows, 'status' => 'ok'];
+        } catch (QueryException $e) {
+            return $this->unavailable($table, $e);
         }
     }
 
@@ -334,15 +349,7 @@ final class AcademicDataReader implements AcademicDataReaderInterface
     private function loadTeams(string $userId): array
     {
         try {
-            $query = DB::table('team_members');
-
-            if (DB::connection()->getDriverName() === 'pgsql') {
-                $query->join('teams', DB::raw('teams.id::text'), '=', DB::raw('team_members.team_id::text'));
-            } else {
-                $query->join('teams', 'teams.id', '=', 'team_members.team_id');
-            }
-
-            return $query
+            return $this->joinByText(DB::table('team_members'), 'teams', 'teams.id', 'team_members.team_id')
                 ->where('team_members.user_id', '=', $userId)
                 ->whereNull('teams.deleted_at')
                 ->select([
@@ -362,10 +369,8 @@ final class AcademicDataReader implements AcademicDataReaderInterface
                 ])
                 ->values()
                 ->all();
-        } catch (QueryException) {
-            return [];
-        } catch (Throwable) {
-            return [];
+        } catch (QueryException $e) {
+            return $this->unavailable('teams', $e)['rows'];
         }
     }
 
@@ -373,20 +378,12 @@ final class AcademicDataReader implements AcademicDataReaderInterface
      * Divide las membresías de equipo del usuario en departamentos (is_department=true)
      * y equipos de trabajo (is_department=false) mediante JOIN con la tabla `teams`.
      *
-     * @return array{department_ids: list<string>, team_ids: list<string>}
+     * @return array{department_ids: list<string>, team_ids: list<string>, status: string}
      */
     private function loadTeamIdsSplit(string $userId): array
     {
         try {
-            $query = DB::table('team_members as tm');
-
-            if (DB::connection()->getDriverName() === 'pgsql') {
-                $query->join('teams as t', DB::raw('t.id::text'), '=', DB::raw('tm.team_id::text'));
-            } else {
-                $query->join('teams as t', 't.id', '=', 'tm.team_id');
-            }
-
-            $rows = $query
+            $rows = $this->joinByText(DB::table('team_members as tm'), 'teams as t', 't.id', 'tm.team_id')
                 ->where('tm.user_id', '=', $userId)
                 ->whereNull('t.deleted_at')
                 ->select('t.id', 't.is_department')
@@ -404,9 +401,9 @@ final class AcademicDataReader implements AcademicDataReaderInterface
                 ->values()
                 ->all();
 
-            return ['department_ids' => $departmentIds, 'team_ids' => $teamIds];
-        } catch (QueryException) {
-            return ['department_ids' => [], 'team_ids' => []];
+            return ['department_ids' => $departmentIds, 'team_ids' => $teamIds, 'status' => 'ok'];
+        } catch (QueryException $e) {
+            return ['department_ids' => [], 'team_ids' => [], 'status' => $this->unavailable('teams', $e)['status']];
         }
     }
 

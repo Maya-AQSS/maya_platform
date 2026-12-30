@@ -18,6 +18,8 @@ return [
 
     'forbidden' => 'No tienes permiso para realizar esta acción.',
 
+    'unavailable' => 'No se puede comprobar el acceso en este momento. Inténtalo de nuevo en unos segundos.',
+
     'user_not_found_or_inactive' => 'Empleado no encontrado o inactivo.',
 
     'user_not_provisioned' => 'El usuario no está dado de alta en la base de datos local.',

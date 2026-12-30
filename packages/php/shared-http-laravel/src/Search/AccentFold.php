@@ -17,11 +17,11 @@ namespace Maya\Search;
  * ## Design decisions
  *
  * ### Escape character: backslash (dms) vs `!` (logs)
- * DMS uses `addcslashes($v, '%_\\')` → backslash escape, which is the SQL standard
- * and works in both PostgreSQL and SQLite without requiring ESCAPE clause.
+ * DMS uses `addcslashes($v, '%_\\')` → backslash escape, PostgreSQL's default.
+ * SQLite has no default escape character and needs `ESCAPE '\'` in the query.
  * Logs uses `!` as escape character and requires `LIKE '%foo%' ESCAPE '!'` in queries.
- * **Decision: adopt backslash** (dms convention). It is database-agnostic, avoids
- * the ESCAPE clause, and is consistent with Laravel's own `Builder::escapeLikeValue()`.
+ * **Decision: adopt backslash** (dms convention). It avoids the ESCAPE clause in
+ * PostgreSQL, the production database.
  *
  * ### sqlFoldedLowerColumn() driver parameter
  * DMS only targets PostgreSQL and always returns a `translate(lower(...))` expression.
@@ -108,12 +108,13 @@ final class AccentFold
      * Escape SQL LIKE special characters using backslash.
      *
      * Escapes `%`, `_`, and `\` so they are treated as literals.
-     * Backslash is the default LIKE escape character in PostgreSQL and SQLite
-     * and does not require an explicit `ESCAPE` clause.
+     * Backslash is PostgreSQL's default LIKE escape character. SQLite has none: there,
+     * without the clause, a value with `%`, `_` or `\` does not even match itself.
+     * `LIKE ? ESCAPE '\'` works in both.
      *
      * **Divergence from maya_logs/LikeEscaper**: that class uses `!` as the escape
      * character and requires `LIKE pattern ESCAPE '!'` on every query. This method
-     * adopts the DMS convention (backslash) for database-agnostic usage.
+     * adopts the DMS convention (backslash).
      */
     public static function escapeLike(string $value): string
     {

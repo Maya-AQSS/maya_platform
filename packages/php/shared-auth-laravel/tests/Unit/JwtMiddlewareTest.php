@@ -2,12 +2,14 @@
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Lcobucci\JWT\Configuration;
 use Lcobucci\JWT\Signer\Key\InMemory;
 use Lcobucci\JWT\Signer\Rsa\Sha256;
 use Maya\Auth\Contracts\JwksServiceInterface;
+use Maya\Auth\Exceptions\InvalidTokenException;
 use Maya\Auth\JwksService;
 use Maya\Auth\Middleware\JwtMiddleware;
 
@@ -172,6 +174,57 @@ it('logs malformed/invalid token at warning level with JWT-INVALID code', functi
     expect($entry['context']['error_code'])->toBe('JWT-INVALID');
 });
 
+/**
+ * Niveles con los que se anota cada petición fallida.
+ *
+ * @return list<string>
+ */
+function failureLevels(Request ...$requests): array
+{
+    $levels = [];
+    Log::listen(function ($event) use (&$levels) {
+        $levels[] = $event->level;
+    });
+
+    foreach ($requests as $request) {
+        jwtMiddleware()->handle($request, fn ($r) => response()->json(['ok']));
+    }
+
+    return $levels;
+}
+
+it('una petición sin token no llega a warning', function () {
+    expect(failureLevels(makeRequest(), makeRequest()))->toBe(['info', 'info']);
+});
+
+it('avisa una vez por minuto de cada motivo y cada IP', function () {
+    $malformed = makeRequest('x');
+    $forged = makeRequest(forgedToken([]));
+    $otherIp = makeRequest('x');
+    $otherIp->server->set('REMOTE_ADDR', '10.0.0.9');
+
+    expect(failureLevels($malformed, $malformed, $forged, $otherIp, $malformed))
+        ->toBe(['warning', 'info', 'warning', 'warning', 'info']);
+
+    $this->travel(61)->seconds();
+    expect(failureLevels($malformed)[0])->toBe('warning');
+});
+
+it('avisa una vez por minuto aunque la caché esté caída', function () {
+    Cache::extend('caida', fn () => throw new RuntimeException('Connection refused'));
+    config(['cache.default' => 'caida', 'cache.stores.caida' => ['driver' => 'caida']]);
+    Cache::store('file')->flush();
+    $malformed = makeRequest('x');
+
+    expect(failureLevels($malformed, $malformed, $malformed))->toBe(['warning', 'info', 'info']);
+});
+
+it('avisa siempre si la caché no permite contar', function () {
+    Cache::shouldReceive('add')->andThrow(new RuntimeException('Redis caído'));
+
+    expect(failureLevels(makeRequest('x'), makeRequest('x')))->toBe(['warning', 'warning']);
+});
+
 // ─── exp obligatorio y solo tokens de acceso (typ = Bearer) ────────────────
 
 it('accepts a freshly minted access token (typ Bearer, exp in 5 minutes)', function () {
@@ -194,6 +247,34 @@ it('returns 401 for an access token expired a minute ago, logged as JWT-EXPIRED'
     expect($failure['level'])->toBe('info');
     expect($failure['context']['error_code'])->toBe('JWT-EXPIRED');
 });
+
+/** Token sin firmar con esa cabecera y esos claims, como el que puede enviar cualquiera. */
+function forgedToken(array $claims, string $kid = 'test-key-2026'): string
+{
+    $encode = fn (array $part): string => rtrim(strtr(base64_encode(json_encode($part)), '+/', '-_'), '=');
+
+    return implode('.', [$encode(['alg' => 'RS256', 'kid' => $kid]), $encode($claims), 'firma']);
+}
+
+it('un token caducado que no es nuestro no se anota como caducado', function () {
+    [$status, $failure] = handleAndCaptureFailure(forgedToken(['iss' => config('auth.jwt_issuer'), 'exp' => 1000]));
+
+    expect($status)->toBe(401)
+        ->and($failure['level'])->toBe('warning')
+        ->and($failure['context']['error_code'])->toBe('JWT-INVALID');
+});
+
+it('el log de un token sin verificar no repite lo que lleva dentro', function (array $claims, string $kid) {
+    [$status, $failure] = handleAndCaptureFailure(forgedToken($claims, $kid));
+
+    expect($status)->toBe(401)
+        ->and($failure['level'])->toBe('warning')
+        ->and($failure['context']['reason'])->not->toContain('INTRUSO')->not->toContain('expired');
+})->with([
+    'en el kid' => [[], "The token is expired INTRUSO\0"],
+    'en un kid que solo falta en el JWKS' => [[], 'INTRUSO'],
+    'en una fecha' => [['exp' => "The token is expired INTRUSO\0"], 'test-key-2026'],
+]);
 
 it('returns 401 for a Keycloak ID token (typ ID), even with the right aud and azp', function () {
     [$status, $failure] = handleAndCaptureFailure(mintToken(['typ' => 'ID']));
@@ -228,7 +309,7 @@ it('returns 401 for token with unknown kid', function () {
     // Bind a JwksService that always throws — avoids Http::fake stacking issues in beforeEach
     $this->instance(JwksServiceInterface::class, new class implements JwksServiceInterface {
         public function getPublicKey(string $kid): string {
-            throw new \RuntimeException("JWKS key not found for kid: {$kid}");
+            throw new InvalidTokenException("JWKS key not found for kid: {$kid}");
         }
         public function invalidateCache(): void {}
     });
@@ -265,6 +346,21 @@ it('throws RuntimeException in non-testing env when jwt_audience is empty', func
         app()->detectEnvironment(fn () => 'testing');
     }
 });
+
+it('throws in non-testing env when the issuer or the JWKS URL is not configured', function (string $key, string $envName) {
+    config([$key => null]);
+
+    app()->detectEnvironment(fn () => 'production');
+    try {
+        expect(fn () => jwtMiddleware()->handle(makeRequest(loadToken('jwt-valid')), fn ($r) => response()->json(['ok'])))
+            ->toThrow(RuntimeException::class, "{$envName} is not configured");
+    } finally {
+        app()->detectEnvironment(fn () => 'testing');
+    }
+})->with([
+    'issuer' => ['auth.jwt_issuer', 'JWT_ISSUER'],
+    'jwks_url' => ['auth.jwks_url', 'JWKS_URL'],
+]);
 
 it('skips audience check silently in testing env when jwt_audience is empty', function () {
     config(['auth.jwt_audience' => '']);
@@ -332,3 +428,157 @@ it('reuses cached user profile on second request without re-parsing JWT', functi
     // JWKS was only fetched once (cache hit on second call too)
     Http::assertSentCount(1);
 });
+
+it('deposits the same profile when it is read back from the cache', function () {
+    $token = loadToken('jwt-valid');
+    $first = makeRequest($token);
+    $second = makeRequest($token);
+
+    jwtMiddleware()->handle($first, fn ($r) => response()->json(['ok']));
+    jwtMiddleware()->handle($second, fn ($r) => response()->json(['ok']));
+
+    expect($second->attributes->get('jwt_user'))->toBe($first->attributes->get('jwt_user'));
+});
+
+it('refleja en la siguiente petición lo que ha cambiado en el token', function (array $before, array $after, string $field, mixed $expected) {
+    $profile = function (array $claims): array {
+        $request = makeRequest(mintToken($claims));
+        jwtMiddleware()->handle($request, fn ($r) => response()->json(['ok']));
+
+        return $request->attributes->get('jwt_user');
+    };
+
+    $profile($before);
+
+    expect($profile($after)[$field])->toBe($expected);
+})->with([
+    'rol retirado' => [['realm_access' => ['roles' => ['admin']]], ['realm_access' => ['roles' => []]], 'roles', []],
+    'nombre' => [['name' => 'Ana'], ['name' => 'Anna'], 'name', 'Anna'],
+    'departamento' => [['department' => 'FP'], ['department' => 'BACH'], 'department', 'BACH'],
+    'organización' => [['organization_id' => '1'], ['organization_id' => '2'], 'organization_id', '2'],
+    'idioma' => [['locale' => 'es'], ['locale' => 'va'], 'locale', 'va'],
+]);
+
+// ─── Averías: 503, nunca 401 ni acceso ───────────────────────────────────────
+
+/** @return array{0: int, 1: bool} código de respuesta y si la petición ha pasado */
+function handleWithBrokenBackend(#[SensitiveParameter] string $token): array
+{
+    $passed = false;
+    $response = jwtMiddleware()->handle(makeRequest($token), function () use (&$passed) {
+        $passed = true;
+
+        return response()->json(['ok' => true]);
+    });
+
+    return [$response->getStatusCode(), $passed];
+}
+
+it('responde 503 y lo registra si la caché no responde', function () {
+    Exceptions::fake();
+    $token = mintToken();
+    Cache::shouldReceive('get')->andThrow(new RuntimeException('Connection refused'));
+
+    expect(handleWithBrokenBackend($token))->toBe([503, false]);
+    Exceptions::assertReported(fn (RuntimeException $e) => $e->getMessage() === 'Connection refused');
+});
+
+it('responde 503 si la caché cae después de validar el token', function () {
+    $token = mintToken();
+    $this->mock(JwksServiceInterface::class)->shouldReceive('getPublicKey')
+        ->andReturn(file_get_contents(__DIR__ . '/../Fixtures/test-public.pem'));
+    Cache::shouldReceive('remember')->andThrow(new RuntimeException('Connection refused'));
+
+    expect(handleWithBrokenBackend($token))->toBe([503, false]);
+});
+
+it('responde 503 si no hay forma de obtener las claves de Keycloak', function () {
+    Http::swap(new \Illuminate\Http\Client\Factory());
+    Http::fake(['*' => Http::response(null, 500)]);
+
+    expect(handleWithBrokenBackend(mintToken()))->toBe([503, false])
+        ->and(handleWithBrokenBackend(mintToken()))->toBe([503, false]);
+});
+
+it('avisa una vez por minuto de que Keycloak no responde', function () {
+    Http::swap(new \Illuminate\Http\Client\Factory());
+    Http::fake(['*' => Http::response(null, 500)]);
+    Exceptions::fake();
+
+    foreach (range(1, 3) as $i) {
+        jwtMiddleware()->handle(makeRequest(forgedToken([], "kid-{$i}")), fn ($r) => response()->json(['ok']));
+    }
+
+    Exceptions::assertReportedCount(1);
+});
+
+it('un token con contenido imposible es un 401, no una avería', function (array $claims) {
+    expect(handleWithBrokenBackend(forgedToken($claims)))->toBe([401, false]);
+})->with([
+    'exp que no es fecha' => [['exp' => ['x']]],
+    'clave vacía' => [['' => 1]],
+    'sin claims' => [[]],
+]);
+
+it('un kid que no es texto es un 401', function (mixed $kid) {
+    $header = rtrim(strtr(base64_encode(json_encode(['alg' => 'RS256', 'kid' => $kid])), '+/', '-_'), '=');
+
+    expect(handleWithBrokenBackend("{$header}.e30.firma"))->toBe([401, false]);
+})->with([[['x']], [null], [7]]);
+
+// ─── El token no llega al log ────────────────────────────────────────────────
+
+/** Si $needle aparece en algún argumento de la traza de $e o de sus previas. */
+function traceContains(?Throwable $e, string $needle): bool
+{
+    for (; $e !== null; $e = $e->getPrevious()) {
+        foreach ($e->getTrace() as $frame) {
+            foreach ($frame['args'] ?? [] as $argument) {
+                if (is_string($argument) && str_contains($argument, $needle)) {
+                    return true;
+                }
+            }
+        }
+    }
+
+    return false;
+}
+
+it('no escribe el token en el log, ni en el mensaje ni en la traza', function (Closure $break, int $status) {
+    // Con los argumentos en las trazas, como sin php.ini de producción.
+    ini_set('zend.exception_ignore_args', '0');
+    ini_set('zend.exception_string_param_max_len', '100000');
+    $file = tempnam(sys_get_temp_dir(), 'jwt-log-');
+    config(['logging.default' => 'single', 'logging.channels.single' => ['driver' => 'single', 'path' => $file]]);
+    $reported = [];
+    Log::listen(function ($event) use (&$reported) {
+        $reported[] = $event->context['exception'] ?? null;
+    });
+    $token = mintToken();
+    [, $payload, $signature] = explode('.', $token);
+
+    $break();
+    $result = handleWithBrokenBackend($token);
+
+    $log = file_get_contents($file);
+    unlink($file);
+    ini_restore('zend.exception_ignore_args');
+    ini_restore('zend.exception_string_param_max_len');
+
+    expect($result)->toBe([$status, false])
+        ->and($log)->not->toBe('')
+        ->not->toContain($payload)
+        ->not->toContain($signature)
+        ->and(array_filter($reported, fn (?Throwable $e): bool => traceContains($e, $token)))->toBe([]);
+})->with([
+    'token rechazado' => [fn () => config(['auth.jwt_audience' => 'otra']), 401],
+    'caché caída' => [fn () => Cache::shouldReceive('get')->andReturnUsing(fn () => throw new RuntimeException('Connection refused')), 503],
+    'Keycloak caído' => [function () {
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake(['*' => Http::response(null, 500)]);
+    }, 503],
+    'clave de firma ilegible' => [fn () => app()->instance(
+        JwksServiceInterface::class,
+        Mockery::mock(JwksServiceInterface::class, ['getPublicKey' => 'no es una clave']),
+    ), 503],
+]);

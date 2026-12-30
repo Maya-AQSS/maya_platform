@@ -12,14 +12,14 @@ use Illuminate\Http\Request;
  * if the employee is not in Odoo or not yet synced to Keycloak, the request is
  * rejected with 403.
  *
- * The host app must declare:
- *   protected string $keycloakUserModel = \App\Models\User::class;
+ * The model is \App\Models\User; to use another one, set config('auth.keycloak_user_model').
+ * Do not redeclare $keycloakUserModel in the host class: PHP rejects a trait property declared
+ * with another type or default value.
  *
  * The bound model must use `id` (varchar) as primary key and have `$incrementing = false`.
  */
 trait ResolvesKeycloakUser
 {
-    /** Override per host app or configure via config('auth.keycloak_user_model'). */
     protected ?string $keycloakUserModel = null;
 
     protected function resolveKeycloakUser(Request $request): Model

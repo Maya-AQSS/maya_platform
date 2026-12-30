@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Maya\Translations\Models;
 
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 
@@ -16,18 +18,10 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  * @property string $locale
  * @property string $value
  */
+#[Table('translations')]
+#[Fillable(['translatable_type', 'translatable_id', 'field', 'locale', 'value'])]
 final class Translation extends Model
 {
-    protected $table = 'translations';
-
-    protected $fillable = [
-        'translatable_type',
-        'translatable_id',
-        'field',
-        'locale',
-        'value',
-    ];
-
     /**
      * @return MorphTo<Model, $this>
      */

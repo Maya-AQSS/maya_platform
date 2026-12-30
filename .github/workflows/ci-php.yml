@@ -22,7 +22,7 @@ jobs:
     outputs:
       packages: ${{ steps.list.outputs.packages }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - id: list
         run: |
           pkgs=$(ls -1 packages/php | jq -R -s -c 'split("\n") | map(select(length > 0))')
@@ -36,13 +36,31 @@ jobs:
       fail-fast: false
       matrix:
         package: ${{ fromJson(needs.matrix.outputs.packages) }}
+    # Las migraciones FDW se prueban contra PostgreSQL real; sin TEST_PG_HOST esas pruebas se saltan.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      TEST_PG_HOST: 127.0.0.1
+      TEST_PG_USERNAME: postgres
+      TEST_PG_PASSWORD: secret
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: '8.4'
+          extensions: pdo_pgsql, pdo_sqlite
           coverage: none
           tools: composer:v2
 
@@ -56,11 +74,7 @@ jobs:
         working-directory: packages/php/${{ matrix.package }}
         run: composer install --no-interaction --no-progress --prefer-dist
 
-      - name: Run Pest (if test script exists)
+      # Sin condición: un paquete sin pruebas o sin el script `test` debe fallar, no saltarse.
+      - name: Run Pest
         working-directory: packages/php/${{ matrix.package }}
-        run: |
-          if [ -d tests ] && composer show --self 2>/dev/null | grep -q "test"; then
-            composer test
-          else
-            echo "No tests directory or test script — skipping"
-          fi
+        run: composer test

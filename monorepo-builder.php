@@ -7,7 +7,6 @@ use Symplify\MonorepoBuilder\Release\ReleaseWorker\AddTagToChangelogReleaseWorke
 use Symplify\MonorepoBuilder\Release\ReleaseWorker\PushNextDevReleaseWorker;
 use Symplify\MonorepoBuilder\Release\ReleaseWorker\PushTagReleaseWorker;
 use Symplify\MonorepoBuilder\Release\ReleaseWorker\SetCurrentMutualDependenciesReleaseWorker;
-use Symplify\MonorepoBuilder\Release\ReleaseWorker\SetNextMutualDependenciesReleaseWorker;
 use Symplify\MonorepoBuilder\Release\ReleaseWorker\TagVersionReleaseWorker;
 use Symplify\MonorepoBuilder\Release\ReleaseWorker\UpdateBranchAliasReleaseWorker;
 use Symplify\MonorepoBuilder\Release\ReleaseWorker\UpdateReplaceReleaseWorker;
@@ -26,21 +25,22 @@ return static function (MBConfig $mbConfig): void {
     // Keep dev dependencies in sync across all PHP packages.
     $mbConfig->dataToAppend([
         'require-dev' => [
-            'pestphp/pest' => '^3.0',
-            'pestphp/pest-plugin-laravel' => '^3.0',
-            'orchestra/testbench' => '^9.0 || ^10.0',
+            'pestphp/pest' => '^4.4',
+            'pestphp/pest-plugin-laravel' => '^4.1',
+            'orchestra/testbench' => '^11.0',
             'mockery/mockery' => '^1.6',
         ],
     ]);
 
     // Standard release pipeline: validate → bump deps → tag → push.
+    // Sin SetNextMutualDependenciesReleaseWorker: dejaría en profile una versión de platform que aún no
+    // existe en Packagist, y su CI no podría instalarla hasta la publicación siguiente.
     $mbConfig->workers([
         UpdateReplaceReleaseWorker::class,
         SetCurrentMutualDependenciesReleaseWorker::class,
         AddTagToChangelogReleaseWorker::class,
         TagVersionReleaseWorker::class,
         PushTagReleaseWorker::class,
-        SetNextMutualDependenciesReleaseWorker::class,
         UpdateBranchAliasReleaseWorker::class,
         PushNextDevReleaseWorker::class,
     ]);

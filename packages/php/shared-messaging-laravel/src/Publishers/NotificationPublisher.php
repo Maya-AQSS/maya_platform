@@ -113,7 +113,7 @@ class NotificationPublisher
             'scope'        => $scope,
         ];
 
-        $sharedMessageId = Uuid::uuid4()->toString();
+        $properties = ['message_id' => Uuid::uuid4()->toString()];
 
         foreach ($channels as $channel) {
             $routingKey = $isCritical
@@ -125,7 +125,7 @@ class NotificationPublisher
                     exchange: $this->exchange,
                     routingKey: $routingKey,
                     payload: $payload,
-                    properties: ['message_id' => $sharedMessageId],
+                    properties: $properties,
                 );
             } catch (Throwable $e) {
                 Log::warning('notification.publish_failed', [
@@ -136,20 +136,10 @@ class NotificationPublisher
                     'error'    => $e->getMessage(),
                 ]);
 
-                try {
-                    RetryAmqpPublishJob::dispatch(
-                        exchange: $this->exchange,
-                        routingKey: $routingKey,
-                        payload: $payload,
-                        properties: ['message_id' => $sharedMessageId],
-                    );
-                } catch (Throwable $dbError) {
-                    Log::error('amqp.queue_fallback_failed', [
-                        'exchange'    => $this->exchange,
-                        'routing_key' => $routingKey,
-                        'error'       => $dbError->getMessage(),
-                    ]);
-                }
+                RetryAmqpPublishJob::enqueue($this->exchange, $routingKey, $payload, $properties, [
+                    'recipient_keycloak_id' => $payload['recipient_keycloak_id'],
+                    'created_at'            => $payload['created_at'],
+                ]);
             }
         }
     }

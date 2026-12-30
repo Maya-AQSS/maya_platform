@@ -179,18 +179,8 @@ return new class extends Migration
     /** @param list<string> $foreignTables */
     private function readOnly(array $foreignTables): void
     {
-        $appUser = config('database.connections.pgsql.username');
-        if (! is_string($appUser) || $appUser === '') {
-            return;
-        }
-
-        try {
-            foreach ($foreignTables as $table) {
-                DB::statement('REVOKE INSERT, UPDATE, DELETE ON '.$table.' FROM "'.$appUser.'"');
-                DB::statement('GRANT SELECT ON '.$table.' TO "'.$appUser.'"');
-            }
-        } catch (\Throwable $e) {
-            logger()->warning('FDW academic assignments (maya_apps) grants: '.$e->getMessage());
+        foreach ($foreignTables as $table) {
+            PostgresFdwMigration::revokeAppUserWriteOnFdwRelation($table);
         }
     }
 };

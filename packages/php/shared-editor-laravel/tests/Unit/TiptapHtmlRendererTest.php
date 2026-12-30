@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use Maya\Editor\Renderers\TiptapHtmlRenderer;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -306,6 +307,22 @@ final class TiptapHtmlRendererTest extends TestCase
         $this->assertStringContainsString('fallback', $html);
     }
 
+    public function test_12b_unknown_block_keeps_its_nested_blocks(): void
+    {
+        $html = self::render(['type' => 'doc', 'content' => [[
+            'type' => 'details',
+            'content' => [
+                ['type' => 'detailsSummary', 'content' => [['type' => 'text', 'text' => 'título']]],
+                ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'dentro']]],
+            ],
+        ]]]);
+
+        $this->assertSame(
+            '<div data-node-type="details"><div data-node-type="detailsSummary">título</div><p>dentro</p></div>',
+            $html,
+        );
+    }
+
     // ─── test_13: table with header and body ────────────────────────────────
 
     public function test_13_renders_table_with_header_and_body(): void
@@ -502,19 +519,79 @@ final class TiptapHtmlRendererTest extends TestCase
             'content' => [['type' => 'image', 'attrs' => ['src' => 'javascript:alert(1)']]],
         ]);
         $this->assertStringNotContainsString('<img', $js);
+    }
 
-        // Legitimate srcs (https + inline data:image) still render.
-        $https = self::render([
-            'type' => 'doc',
-            'content' => [['type' => 'image', 'attrs' => ['src' => 'https://example.com/a.png', 'alt' => 'a']]],
-        ]);
-        $this->assertStringContainsString('<img src="https://example.com/a.png"', $https);
+    /** @return array<string, array{0: string, 1: string}> */
+    public static function embeddedImages(): array
+    {
+        return [
+            'PNG' => ['image/png', 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='],
+            'JPEG' => ['image/jpeg', '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA='],
+            'GIF' => ['image/gif', 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'],
+            'WebP' => ['image/webp', 'UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'],
+        ];
+    }
 
-        $dataImg = self::render([
-            'type' => 'doc',
-            'content' => [['type' => 'image', 'attrs' => ['src' => 'data:image/png;base64,iVBORw0KGgo=']]],
-        ]);
-        $this->assertStringContainsString('data:image/png;base64', $dataImg);
+    #[DataProvider('embeddedImages')]
+    public function test_17_embedded_image_is_kept_with_its_real_type(string $type, string $base64): void
+    {
+        $image = fn (string $src): string => self::render(['type' => 'doc', 'content' => [['type' => 'image', 'attrs' => ['src' => $src, 'alt' => 'a']]]]);
+        $expected = '<img src="data:'.$type.';base64,'.$base64.'" alt="a">';
+
+        $this->assertSame($expected, $image("data:{$type};base64,{$base64}"));
+        $this->assertSame($expected, $image("data:image/svg+xml;charset=utf-8;base64,{$base64}"));
+    }
+
+    /** @return array<string, array{0: string, 1: string}> */
+    public static function rejectedImages(): array
+    {
+        $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
+        $link = fn (string $src): string => '<a href="'.$src.'">foto</a>';
+
+        return [
+            'SVG' => ['data:image/svg+xml;base64,'.base64_encode($svg), ''],
+            'SVG que dice ser PNG' => ['data:image/png;base64,'.base64_encode($svg), ''],
+            'SVG sin base64' => ['data:image/svg+xml;utf8,'.$svg, ''],
+            'BMP' => ['data:image/bmp;base64,'.base64_encode('BM'.pack('VvvV', 58, 0, 0, 54).pack('VVVvvVVVVVV', 40, 1, 1, 1, 24, 0, 4, 0, 0, 0, 0)."\0\0\0\0"), ''],
+            'base64 roto' => ['data:image/png;base64,%%%', ''],
+            'fichero' => ['file:///srv/a.png', ''],
+            'ruta absoluta' => ['/srv/a.png', ''],
+            'ruta relativa' => ['../a.png', ''],
+            'sin protocolo' => ['//ejemplo.test/a.png', ''],
+            'otra web' => ['https://ejemplo.test/a.png', $link('https://ejemplo.test/a.png')],
+            'nuestro nombre dentro de otro' => ['https://api.test.ejemplo.test/media/a.png', $link('https://api.test.ejemplo.test/media/a.png')],
+            'nuestro nombre como usuario' => ['https://api.test@ejemplo.test/media/a.png', $link('https://api.test@ejemplo.test/media/a.png')],
+            'otra ruta nuestra' => ['https://api.test/privado', $link('https://api.test/privado')],
+            'una carpeta que empieza igual' => ['https://api.test/media-privada/a.png', $link('https://api.test/media-privada/a.png')],
+            'salirse de la carpeta' => ['https://api.test/media/../privado', $link('https://api.test/media/../privado')],
+            'salirse con escapes' => ['https://api.test/media/%2e%2E/privado', $link('https://api.test/media/%2e%2E/privado')],
+            'barra invertida' => ['https://api.test/media/\\ejemplo.test/a.png', $link('https://api.test/media/\\ejemplo.test/a.png')],
+        ];
+    }
+
+    #[DataProvider('rejectedImages')]
+    public function test_17_image_from_elsewhere_is_not_loaded(string $src, string $expected): void
+    {
+        $nodes = [['type' => 'image', 'attrs' => ['src' => $src, 'alt' => 'foto']]];
+
+        $this->assertSame($expected, TiptapHtmlRenderer::renderNodes($nodes, ['https://api.test/media', '', '/']));
+    }
+
+    public function test_17_images_of_the_app_are_kept_at_any_depth(): void
+    {
+        $src = 'https://api.test/media/0198c1d2-aaaa-7bbb-8ccc-0123456789ab?ct=document&ci=5&token=abc123';
+        $image = ['type' => 'image', 'attrs' => ['src' => $src, 'alt' => 'foto']];
+        $doc = ['type' => 'doc', 'content' => [
+            $image,
+            ['type' => 'paragraph', 'content' => [$image]],
+            ['type' => 'table', 'content' => [['type' => 'tableRow', 'content' => [['type' => 'tableCell', 'content' => [
+                ['type' => 'bulletList', 'content' => [['type' => 'listItem', 'content' => [['type' => 'blockquote', 'content' => [$image]]]]]],
+            ]]]]]],
+        ]];
+        $img = '<img src="'.htmlspecialchars($src).'" alt="foto">';
+
+        $this->assertSame(3, substr_count(TiptapHtmlRenderer::renderDoc($doc, ['https://api.test/media/']), $img));
+        $this->assertStringNotContainsString('<img', TiptapHtmlRenderer::renderDoc($doc));
     }
 
     // ─── test_18: list item with bold + code ────────────────────────────────
@@ -652,5 +729,125 @@ final class TiptapHtmlRendererTest extends TestCase
             $escaped = htmlspecialchars($url, ENT_QUOTES | ENT_HTML5, 'UTF-8');
             $this->assertStringContainsString('href="'.$escaped.'"', $html, "URL $url should be preserved");
         }
+    }
+
+    // ─── test_23: iframe ────────────────────────────────────────────────────
+
+    public function test_23_iframe_only_https_and_isolated(): void
+    {
+        $iframe = fn (string $src): string => self::render([
+            'type' => 'doc',
+            'content' => [['type' => 'iframe', 'attrs' => ['src' => $src, 'title' => 'Vídeo']]],
+        ]);
+
+        $html = $iframe('https://www.youtube.com/embed/abc');
+        $this->assertStringContainsString('src="https://www.youtube.com/embed/abc" title="Vídeo"', $html);
+        $this->assertStringContainsString('sandbox="allow-scripts"', $html);
+
+        foreach (['', 'javascript:alert(1)', 'data:text/html,x', 'http://ejemplo.test/', '/ruta', '//ejemplo.test/'] as $src) {
+            $this->assertSame('', $iframe($src), "«{$src}» no debe pintar un iframe");
+        }
+    }
+
+    // ─── test_24: image inside a paragraph ──────────────────────────────────
+
+    public function test_24_image_inside_paragraph_is_kept_in_place(): void
+    {
+        $html = self::render(['type' => 'doc', 'content' => [[
+            'type' => 'paragraph',
+            'content' => [
+                ['type' => 'text', 'text' => 'antes '],
+                ['type' => 'image', 'attrs' => ['src' => 'https://ejemplo.test/a.png', 'alt' => 'foto']],
+                ['type' => 'text', 'text' => ' después'],
+            ],
+        ]]]);
+
+        $this->assertSame('<p>antes <a href="https://ejemplo.test/a.png">foto</a> después</p>', $html);
+    }
+
+    public function test_24_unknown_inline_content_and_invalid_utf8_keep_their_text(): void
+    {
+        $html = self::render(['type' => 'doc', 'content' => [[
+            'type' => 'paragraph',
+            'content' => [
+                ['type' => 'nota', 'content' => [['type' => 'text', 'text' => 'dentro ']]],
+                ['type' => 'text', 'text' => "roto \xB1 fin"],
+            ],
+        ]]]);
+
+        $this->assertSame("<p>dentro roto \u{FFFD} fin</p>", $html);
+    }
+
+    // ─── test_25: ordered list start ────────────────────────────────────────
+
+    public function test_25_ordered_list_keeps_its_start(): void
+    {
+        $list = fn (array $attrs): string => self::render(['type' => 'doc', 'content' => [[
+            'type' => 'orderedList',
+            'attrs' => $attrs,
+            'content' => [['type' => 'listItem', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'cinco']]]]]],
+        ]]]);
+
+        $this->assertSame('<ol start="5"><li>cinco</li></ol>', $list(['start' => 5]));
+        $this->assertSame('<ol><li>cinco</li></ol>', $list(['start' => 1]));
+        $this->assertSame('<ol><li>cinco</li></ol>', $list([]));
+    }
+
+    // ─── test_26: several paragraphs in a list item ─────────────────────────
+
+    public function test_26_paragraphs_of_a_list_item_stay_apart(): void
+    {
+        $paragraph = fn (string $text): array => ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]];
+
+        $this->assertSame('<ul><li>uno<p>dos</p></li></ul>', self::render(['type' => 'doc', 'content' => [[
+            'type' => 'bulletList',
+            'content' => [['type' => 'listItem', 'content' => [$paragraph('uno'), $paragraph('dos')]]],
+        ]]]));
+        $this->assertStringContainsString('> uno<p>dos</p></li>', self::render(['type' => 'doc', 'content' => [[
+            'type' => 'taskList',
+            'content' => [['type' => 'taskItem', 'content' => [$paragraph('uno'), $paragraph('dos')]]],
+        ]]]));
+    }
+
+    // ─── test_27: formats the editor offers ─────────────────────────────────
+
+    public function test_27_indent_becomes_margin(): void
+    {
+        $paragraph = fn (mixed $indent): string => self::render(['type' => 'doc', 'content' => [[
+            'type' => 'paragraph',
+            'attrs' => ['indent' => $indent],
+            'content' => [['type' => 'text', 'text' => 'x']],
+        ]]]);
+
+        $this->assertSame('<p style="margin-left:6em">x</p>', $paragraph(3));
+        $this->assertSame('<p style="margin-left:16em">x</p>', $paragraph(99));
+        foreach ([0, -2, null, 'x;color:red'] as $none) {
+            $this->assertSame('<p>x</p>', $paragraph($none));
+        }
+    }
+
+    public function test_28_rgb_colors_are_kept_only_when_well_formed(): void
+    {
+        $color = fn (string $value): string => self::render(['type' => 'doc', 'content' => [[
+            'type' => 'paragraph',
+            'content' => [['type' => 'text', 'text' => 'x', 'marks' => [['type' => 'textStyle', 'attrs' => ['color' => $value]]]]],
+        ]]]);
+
+        $this->assertStringContainsString('color:rgb(255, 0, 12)', $color('rgb(255, 0, 12)'));
+        foreach (['rgb(300, 0, 0)', 'rgb(1, 2)', 'rgb(1, 2, 3); background:url(x)', "rgb(1, 2, 3)\n", 'rgb(var(--x), 0, 0)'] as $bad) {
+            $this->assertStringContainsString('style="color:inherit"', $color($bad));
+        }
+    }
+
+    public function test_29_highlight_without_color_uses_the_default(): void
+    {
+        $highlight = fn (array $mark): string => self::render(['type' => 'doc', 'content' => [[
+            'type' => 'paragraph',
+            'content' => [['type' => 'text', 'text' => 'x', 'marks' => [['type' => 'highlight'] + $mark]]],
+        ]]]);
+
+        $this->assertSame('<p><span style="background-color:#ffff00">x</span></p>', $highlight([]));
+        $this->assertSame('<p><span style="background-color:#ffff00">x</span></p>', $highlight(['attrs' => ['color' => null]]));
+        $this->assertSame('<p><span style="background-color:#aabbcc">x</span></p>', $highlight(['attrs' => ['color' => '#aabbcc']]));
     }
 }

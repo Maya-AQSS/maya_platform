@@ -31,4 +31,5 @@ $html = TiptapHtmlRenderer::renderDoc($tiptapDoc);
 - Strict HTML escaping via `htmlspecialchars` (no `e()` Laravel helper — package is framework-agnostic at render time).
 - Color values whitelisted to named colors / hex.
 - `colspan`/`rowspan` cast to `int` before rendering.
-- Image URLs are escaped as attribute values but **not** scheme-restricted — callers should add CSP (`script-src 'none'`) for defence in depth.
+- Images: only inline ones whose decoded content is PNG, JPEG, GIF or WebP (no SVG), plus URLs under the base URLs you pass: `renderDoc($doc, ['https://api.example.org/media'])`. The HTML may end up in a server-side converter that downloads them, so pass only your own. Any other `http(s):` image becomes a link; the rest are dropped. Iframes: only `https:`, with `sandbox="allow-scripts"`. Callers should still add a CSP for defence in depth.
+- `DocxExporter` never fetches images: only inline PNG, JPEG and GIF ones are embedded; the rest become a link or their `alt` text.

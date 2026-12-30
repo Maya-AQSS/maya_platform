@@ -4,22 +4,27 @@ declare(strict_types=1);
 
 namespace Maya\Profile\Repositories\Readers;
 
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Maya\Profile\Dtos\LanguageDto;
 use Maya\Profile\Enums\Locale;
 use Maya\Profile\Repositories\Contracts\LanguageReaderInterface;
-use Throwable;
 
 /**
  * Lee los idiomas activos de la vista FDW `languages` (proyectada de Odoo
- * `res.lang`). Degrada con elegancia: si la vista no existe o el FDW falla,
- * devuelve el conjunto de locales con catálogo i18n de UI ({@see Locale}).
+ * `res.lang`). Si la vista no existe o el FDW falla, lo registra y devuelve el
+ * conjunto de locales con catálogo i18n de UI ({@see Locale}).
  *
- * Cache: TTL 5 min, key `languages:active`.
+ * Cache: TTL 5 min, key `languages:active:v2`. Guarda arrays y no DTO: con
+ * `cache.serializable_classes = false` (Laravel 13) los objetos vuelven de Redis
+ * como `__PHP_Incomplete_Class`. La v1 guardaba DTO; de ahí el cambio de clave.
  */
 final class LanguageReader implements LanguageReaderInterface
 {
+    private const CACHE_KEY = 'languages:active:v2';
+
     private const CACHE_TTL = 300;
 
     /** Etiquetas nativas para el fallback por enum. */
@@ -31,15 +36,49 @@ final class LanguageReader implements LanguageReaderInterface
 
     public function active(): array
     {
+        $languages = $this->readFromCache();
+
+        if ($languages !== null) {
+            return $languages;
+        }
+
         try {
-            return Cache::remember(
-                'languages:active',
-                self::CACHE_TTL,
-                fn (): array => $this->readFromView(),
-            );
-        } catch (Throwable) {
+            $languages = $this->readFromView();
+        } catch (QueryException $e) {
+            Log::warning('Languages view unavailable, using the default ones', [
+                'error' => $e->getPrevious()?->getMessage() ?? $e->getMessage(),
+            ]);
+
             return $this->fallback();
         }
+
+        Cache::put(self::CACHE_KEY, array_map(static fn (LanguageDto $l): array => $l->toArray(), $languages), self::CACHE_TTL);
+
+        return $languages;
+    }
+
+    /**
+     * @return list<LanguageDto>|null null si no hay entrada o no tiene la forma esperada
+     */
+    private function readFromCache(): ?array
+    {
+        $rows = Cache::get(self::CACHE_KEY);
+
+        if (! is_array($rows)) {
+            return null;
+        }
+
+        $languages = [];
+
+        foreach ($rows as $row) {
+            if (! is_string($row['code'] ?? null) || ! is_string($row['name'] ?? null) || ! is_bool($row['is_default'] ?? null)) {
+                return null;
+            }
+
+            $languages[] = new LanguageDto($row['code'], $row['name'], $row['is_default']);
+        }
+
+        return $languages;
     }
 
     /**

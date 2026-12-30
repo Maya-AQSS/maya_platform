@@ -2,7 +2,13 @@
 
 declare(strict_types=1);
 
+use Illuminate\Container\Container;
+use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Bootstrap\BootProviders;
+use Illuminate\Foundation\Bootstrap\LoadConfiguration;
+use Illuminate\Foundation\Bootstrap\LoadEnvironmentVariables;
 use Illuminate\Http\Middleware\HandleCors;
+use Illuminate\Support\Facades\Facade;
 use Maya\Http\Support\CommonMiddleware;
 
 /**
@@ -99,24 +105,48 @@ it('registers trustProxies by default (fallback to * when TRUSTED_PROXIES unset)
     expect($args['at'])->toBe('*');
 });
 
-it('throws when serving HTTP in production without TRUSTED_PROXIES', function (): void {
+it('throws when serving HTTP outside local without TRUSTED_PROXIES', function (string $environment): void {
     $spy = makeMiddlewareSpy();
     putenv('TRUSTED_PROXIES');
-    putenv('APP_ENV=production');
+    app()->detectEnvironment(fn () => $environment);
     CommonMiddleware::forceSapiForTesting('fpm-fcgi');
 
     try {
         expect(fn () => CommonMiddleware::register($spy))->toThrow(RuntimeException::class, 'TRUSTED_PROXIES');
     } finally {
         CommonMiddleware::forceSapiForTesting(null);
-        putenv('APP_ENV');
+    }
+})->with(['production', 'staging']);
+
+it('lee TRUSTED_PROXIES del fichero .env, que se carga después de registrar el middleware', function (): void {
+    $testApp = app();
+    $basePath = sys_get_temp_dir().'/maya-http-'.bin2hex(random_bytes(6));
+    mkdir($basePath);
+    file_put_contents($basePath.'/.env', "TRUSTED_PROXIES=10.42.0.0/16\n");
+    putenv('TRUSTED_PROXIES');
+    $spy = makeMiddlewareSpy();
+
+    try {
+        $app = new Application($basePath);
+        CommonMiddleware::register($spy);
+        expect($spy->hasCall('trustProxies'))->toBeFalse();
+
+        $app->bootstrapWith([LoadEnvironmentVariables::class, LoadConfiguration::class, BootProviders::class]);
+        expect($spy->getCallArgs('trustProxies')['at'])->toBe('10.42.0.0/16');
+    } finally {
+        Container::setInstance($testApp);
+        Facade::setFacadeApplication($testApp);
+        putenv('TRUSTED_PROXIES');
+        unset($_ENV['TRUSTED_PROXIES'], $_SERVER['TRUSTED_PROXIES']);
+        unlink($basePath.'/.env');
+        rmdir($basePath);
     }
 });
 
 it('trusts no proxy on the console in production without TRUSTED_PROXIES (artisan at build time)', function (): void {
     $spy = makeMiddlewareSpy();
     putenv('TRUSTED_PROXIES');
-    putenv('APP_ENV=production');
+    app()->detectEnvironment(fn () => 'production');
     CommonMiddleware::forceSapiForTesting('cli');
 
     try {
@@ -124,13 +154,12 @@ it('trusts no proxy on the console in production without TRUSTED_PROXIES (artisa
         expect($spy->getCallArgs('trustProxies')['at'])->toBe([]);
     } finally {
         CommonMiddleware::forceSapiForTesting(null);
-        putenv('APP_ENV');
     }
 });
 
 it('uses TRUSTED_PROXIES in production when it is set, on HTTP and console alike', function (): void {
     putenv('TRUSTED_PROXIES=10.42.0.0/16');
-    putenv('APP_ENV=production');
+    app()->detectEnvironment(fn () => 'production');
 
     try {
         foreach (['fpm-fcgi', 'cli'] as $sapi) {
@@ -141,7 +170,6 @@ it('uses TRUSTED_PROXIES in production when it is set, on HTTP and console alike
         }
     } finally {
         CommonMiddleware::forceSapiForTesting(null);
-        putenv('APP_ENV');
         putenv('TRUSTED_PROXIES');
     }
 });

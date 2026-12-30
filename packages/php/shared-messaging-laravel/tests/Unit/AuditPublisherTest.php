@@ -102,15 +102,80 @@ it('uses correct routing key: slug.entity.action', function () {
 
 // ─── Fallback ────────────────────────────────────────────────────────────
 
-it('dispatches RetryAmqpPublishJob when publish fails', function () {
+it('encola el mismo mensaje cuando no se puede publicar, y el reintento lo publica', function () {
     Queue::fake();
 
+    $envios = [];
+    $publisher = m::mock(MessagePublisher::class);
+    $publisher->shouldReceive('publish')->twice()->andReturnUsing(function (...$args) use (&$envios) {
+        $envios[] = $args;
+        if (count($envios) === 1) {
+            throw new RuntimeException('AMQP down');
+        }
+    });
+
+    Log::shouldReceive('warning')->once()->with('audit.publish_failed', m::type('array'));
+
+    makeAuditPublisher($publisher)->publish('app', 'entity', 'id', 'action', 'user', newValue: ['título' => 'Acta']);
+
+    Queue::assertPushed(RetryAmqpPublishJob::class, 1);
+    Queue::pushed(RetryAmqpPublishJob::class)->first()->handle($publisher);
+
+    [$primero, $reintento] = $envios;
+    expect($primero[0])->toBe('maya.audit')
+        ->and($primero[1])->toBe('app.entity.action')
+        ->and($primero[3]['message_id'])->toMatch('/^[0-9a-f-]{36}$/')
+        ->and(json_encode($reintento))->toBe(json_encode($primero));
+});
+
+it('deja constancia del evento perdido, sin sus valores, si la cola también falla', function () {
+    config([
+        'queue.default' => 'database',
+        'database.default' => 'sqlite',
+        'database.connections.sqlite' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => ''],
+    ]);
     $publisher = m::mock(MessagePublisher::class);
     $publisher->shouldReceive('publish')->andThrow(new RuntimeException('AMQP down'));
 
+    $perdido = null;
     Log::shouldReceive('warning')->once();
+    Log::shouldReceive('critical')->once()->andReturnUsing(function (string $mensaje, array $contexto) use (&$perdido) {
+        $perdido = [$mensaje, $contexto];
+    });
 
-    makeAuditPublisher($publisher)->publish('app', 'entity', 'id', 'action', 'user');
+    makeAuditPublisher($publisher)->publish(
+        'maya-dms', 'document', '42', 'updated', 'u1',
+        previousValue: ['titulo' => 'VALOR ANTERIOR'],
+        newValue: ['titulo' => 'VALOR NUEVO', 'estado' => 'publicado'],
+    );
 
-    Queue::assertPushed(RetryAmqpPublishJob::class);
+    expect($perdido[0])->toBe('amqp.queue_fallback_failed')
+        ->and($perdido[1])->toMatchArray([
+            'routing_key' => 'maya-dms.document.updated',
+            'entity_type' => 'document',
+            'entity_id' => '42',
+            'action' => 'updated',
+            'user_id' => 'u1',
+            'changed_fields' => ['titulo', 'estado'],
+        ])
+        ->and($perdido[1])->toHaveKeys(['occurred_at', 'message_id'])
+        ->and(json_encode($perdido[1]))->not->toContain('VALOR');
+});
+
+// ─── Zona horaria ────────────────────────────────────────────────────────
+
+it('avisa una vez de una zona horaria no válida y usa UTC', function () {
+    config(['messaging.audit_timestamp_timezone' => 'Europa/Madriz']);
+    $fechas = [];
+    $publisher = m::mock(MessagePublisher::class);
+    $publisher->shouldReceive('publish')->andReturnUsing(function (...$args) use (&$fechas) {
+        $fechas[] = $args[2]['occurred_at'];
+    });
+    Log::shouldReceive('warning')->once()->with('audit.invalid_timezone', m::on(fn ($c) => $c['timezone'] === 'Europa/Madriz'));
+
+    $audit = makeAuditPublisher($publisher);
+    $audit->publish('app', 'entity', 'id', 'action', 'user');
+    $audit->publish('app', 'entity', 'id', 'action', 'user');
+
+    expect($fechas)->toHaveCount(2)->each->toEndWith('Z');
 });

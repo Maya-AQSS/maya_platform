@@ -54,7 +54,7 @@ jobs:
     outputs:
       packages: ${{ steps.list.outputs.packages }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - id: list
         run: |
           packages=$(ls -1 packages/js | jq -R -s -c 'split("\n") | map(select(length > 0))')
@@ -72,14 +72,14 @@ jobs:
       matrix:
         package: ${{ fromJson(needs.matrix.outputs.packages) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # When called by release.yml, check out the freshly created tag so we
           # publish the released tree. For a tag push, github.ref already is the
           # tag; for workflow_dispatch it stays on the dispatched branch.
           ref: ${{ github.event_name == 'workflow_call' && format('v{0}', inputs.version) || github.ref }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'

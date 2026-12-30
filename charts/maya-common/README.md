@@ -26,7 +26,7 @@ type: application
 version: 0.0.0-dev
 dependencies:
   - name: maya-common
-    version: 0.3.0
+    version: 0.3.1
     repository: oci://ghcr.io/maya-aqss/charts
 ```
 
@@ -46,11 +46,12 @@ app, así el `values.yaml` de cada app solo contiene lo que cambia (imagen,
 | `image.registry`, `image.repository`, `image.tag` | `<registry>/<repository>-<componente>:<tag>`. `tag` es obligatorio (misma versión que el chart). `<componente>.imageTag` lo cambia para un componente (frontend de desarrollo). |
 | `config` | Variables no sensibles → ConfigMap (envFrom de todos los backends). `APP_ENV`, `APP_DEBUG` y `SESSION_SECURE_COOKIE` se fuerzan. |
 | `vault.keys` | Claves que el Vault Agent exporta en `/vault/secrets/config` desde `secret/data/<app>`; rol Vault = nombre de la release, atado a la ServiceAccount del chart. |
-| `secret.externalName` | Solo con `vault.enabled=false`: Secret k8s creado fuera del chart. |
+| `secret.externalName` | Solo con `vault.enabled=false`: Secret k8s creado fuera del chart. Lo reciben todos los backends; `views.passwordKey`, si está en él, solo llega al Job `views`. |
 | `frontend.env` | `MAYA_PUBLIC_*` (configuración en ejecución de la SPA) y `MAYA_CSP`. |
 | `ingress.host`, `ingress.apiHost` | `<app>.ceedcv.es` (SPA) y `api.<app>.ceedcv.es` (API; `/app` → Reverb). |
 | `worker.args`, `scheduler.enabled`, `reverb.enabled`, `migrate.args` | Procesos. |
-| `views.enabled`, `views.passwordKey`, `views.networkPolicy.cidrs` | Job `views` (D17). Con Vault, `passwordKey` (`MAYA_APPS_VIEWS_PASSWORD`) tiene que estar en `vault.keys` (si no, el chart no se renderiza) y solo la recibe ese Job. `cidrs` vacío = los de `networkPolicy.egress.cidrs`. |
+| `views.enabled`, `views.passwordKey`, `views.secretName`, `views.networkPolicy.cidrs` | Job `views` (D17), el único que recibe `passwordKey` (`MAYA_APPS_VIEWS_PASSWORD`). Con Vault tiene que estar en `vault.keys` (si no, el chart no se renderiza). Sin Vault, en `secret.externalName` o, mejor, en un Secret aparte: `secretName`. `cidrs` vacío = los de `networkPolicy.egress.cidrs`. |
+| `serviceAccount.automountServiceAccountToken` | Vacío = solo se monta con `vault.enabled` (lo usa el Vault Agent); `true` o `false` lo fuerzan. |
 | `storage.*` | PVC RWX (maya-nfs) montado en `storage/app/media` con `subPath`. |
 | `networkPolicy.egress.{cidrs,namespaces,internet}` | Deny-all por defecto; se abre solo lo listado (PostgreSQL, Redis, RabbitMQ, Keycloak, Vault, DNS). |
 
@@ -70,6 +71,16 @@ tiene defaults razonables en `values.yaml`.
 4. RabbitMQ: vhost `/maya`, usuario de la app y topología `maya.*`.
 5. DNS `<app>` y `api.<app>` → VIP de Traefik; `ClusterIssuer maya-internal-ca`.
 
+## Pasar la contraseña de las vistas a su propio Secret (sin Vault)
+
+En este orden, para que el Job `views` no se quede nunca sin ella:
+
+1. Desplegar todas las apps con maya-common ≥ 0.3.1: desde ese momento ya solo la recibe el Job `views`.
+2. Crear en cada namespace el Secret nuevo, solo con `MAYA_APPS_VIEWS_PASSWORD`, y poner su nombre en
+   `views.secretName`. El Job sigue recibiendo `secret.externalName`: ahí están `APP_KEY` y lo demás.
+3. Con todas las apps desplegadas así, quitar la clave de `secret.externalName`.
+4. Cambiar la contraseña del rol `maya_apps_views`.
+
 ## Publicar
 
 Lo publica `build-base-images.yml` en `oci://ghcr.io/maya-aqss/charts` (paquete público:
@@ -78,11 +89,15 @@ lo incluye dentro del `.tgz`: el clúster nunca descarga `maya-common` por separ
 
 ```bash
 helm package charts/maya-common -d /tmp/chart
-helm push /tmp/chart/maya-common-0.3.0.tgz oci://ghcr.io/maya-aqss/charts
+helm push /tmp/chart/maya-common-0.3.1.tgz oci://ghcr.io/maya-aqss/charts
 ```
 
 ## Cambios
 
+- **0.3.1** (compatible: los `values.yaml` de las apps no cambian): sin Vault, `views.passwordKey` solo
+  llega al Job `views`; en los demás pods queda vacía aunque esté en `secret.externalName`. Nuevo
+  `views.secretName`, para tenerla en un Secret aparte. Sin Vault, los pods ya no montan el token de la
+  ServiceAccount, que solo usa el Vault Agent. Prueba: `tests/views.sh`.
 - **0.3.0** (contrato de values nuevo, `views.*`): Job `views` (D17) con `php artisan maya:views` antes de
   `migrate` y su NetworkPolicy, ambos hooks `post-install,pre-upgrade` (no `pre-install`: la
   ServiceAccount del Vault Agent no existe todavía en el primer install, como `migrate` en 0.2.1).

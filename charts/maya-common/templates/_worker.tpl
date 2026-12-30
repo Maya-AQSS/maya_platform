@@ -39,9 +39,8 @@ spec:
           {{- end }}
           envFrom:
             {{- include "maya-common.envFrom" . | nindent 12 }}
-          {{- with .Values.worker.extraEnv }}
-          env:
-            {{- toYaml . | nindent 12 }}
+          {{- with include "maya-common.backendEnv" (dict "root" . "extra" .Values.worker.extraEnv) }}
+          {{- . | nindent 10 }}
           {{- end }}
           {{- with .Values.worker.livenessProbe }}
           livenessProbe:

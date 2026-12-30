@@ -6,6 +6,7 @@ namespace Maya\Messaging\Services;
 
 use Illuminate\Support\Facades\Log;
 use Maya\Messaging\Contracts\IngestionService;
+use Maya\Messaging\Support\MessageBody;
 
 /**
  * Template method base class for AMQP ingestion services.
@@ -64,7 +65,7 @@ abstract class AbstractIngestionService implements IngestionService
         } catch (\InvalidArgumentException $e) {
             Log::warning(static::class . ': payload descartado por campos inválidos', [
                 'reason'       => $e->getMessage(),
-                'payload_keys' => array_keys($payload),
+                'payload_keys' => MessageBody::fieldNames($payload),
             ]);
 
             return;

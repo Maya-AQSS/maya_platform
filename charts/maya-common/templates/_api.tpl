@@ -41,9 +41,8 @@ spec:
           args: ["api"]
           envFrom:
             {{- include "maya-common.envFrom" . | nindent 12 }}
-          {{- with .Values.api.extraEnv }}
-          env:
-            {{- toYaml . | nindent 12 }}
+          {{- with include "maya-common.backendEnv" (dict "root" . "extra" .Values.api.extraEnv) }}
+          {{- . | nindent 10 }}
           {{- end }}
           ports:
             - name: http

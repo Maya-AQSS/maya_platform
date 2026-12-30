@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Maya\Translations\Relations;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Database\Query\Expression;
 
 /**
  * MorphMany que compara la FK polimórfica como string.
@@ -35,10 +37,38 @@ final class StringKeyMorphMany extends MorphMany
         return 'whereIn';
     }
 
-    /** Lazy / addConstraints / updateOrCreate: `translatable_id = '18'` (PARAM_STR). */
+    /**
+     * Lazy / addConstraints / updateOrCreate: `translatable_id = '18'` (PARAM_STR).
+     * Un modelo sin guardar sigue sin clave: con `''` compartiría sus traducciones
+     * con todos los demás sin guardar.
+     */
     public function getParentKey()
     {
-        return (string) parent::getParentKey();
+        $key = parent::getParentKey();
+
+        return $key === null ? null : (string) $key;
+    }
+
+    /**
+     * `whereHas` / `withCount` comparan columna con columna: ahí no hay valor que
+     * bindear y Postgres necesita el cast.
+     *
+     * @param  Builder<TRelatedModel>  $query
+     * @param  Builder<TDeclaringModel>  $parentQuery
+     * @param  mixed  $columns
+     * @return Builder<TRelatedModel>
+     */
+    public function getRelationExistenceQuery(Builder $query, Builder $parentQuery, $columns = ['*'])
+    {
+        if ($query->getConnection()->getDriverName() !== 'pgsql') {
+            return parent::getRelationExistenceQuery($query, $parentQuery, $columns);
+        }
+
+        $parentKey = $query->getGrammar()->wrap($this->getQualifiedParentKeyName());
+
+        return $query->select($columns)
+            ->whereColumn(new Expression("cast({$parentKey} as text)"), '=', $this->getExistenceCompareKey())
+            ->where($query->qualifyColumn($this->getMorphType()), $this->morphClass);
     }
 
     /**

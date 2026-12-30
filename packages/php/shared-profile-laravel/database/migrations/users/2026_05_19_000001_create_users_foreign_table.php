@@ -1,6 +1,7 @@
 <?php
 
 use Maya\Platform\Database\PostgresFdwMigration;
+use Maya\Profile\Database\FdwCredentials;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
@@ -23,7 +24,7 @@ use Illuminate\Support\Facades\DB;
  *   ecosistema). Cualquier app puede sobreescribir vía
  *   `config('database.fdw.users.*')` (claves `host`, `port`, `database`,
  *   `username`, `password`, `schema`, `table`) — útil en staging/prod cuando
- *   Odoo vive en otro host.
+ *   Odoo vive en otro host. Fuera de `local`, `username` y `password` son obligatorios.
  *
  * Columnas expuestas en la vista local `users`:
  *   id            — UUID de Keycloak (varchar 255); en Odoo, `res_users.oauth_uid`
@@ -72,7 +73,7 @@ return new class extends Migration
 
         PostgresFdwMigration::dropViewOrTableInPublic(self::VIEW_NAME);
         PostgresFdwMigration::dropForeignTableIfExists(self::FDW_TABLE);
-        PostgresFdwMigration::dropFdwServerAndUserMapping(self::FDW_SERVER);
+        // No droppear `odoo_server`: compartido con teams / team_members / catálogos FDW.
     }
 
     private function createTestingTable(): void
@@ -106,8 +107,7 @@ return new class extends Migration
         $host     = (string) config('database.fdw.users.host', env('DB_HOST', 'maya_infra_postgres'));
         $port     = (string) config('database.fdw.users.port', '5432');
         $database = (string) config('database.fdw.users.database', 'odoo');
-        $username = (string) config('database.fdw.users.username', 'maya');
-        $password = (string) config('database.fdw.users.password', 'secret');
+        [$username, $password] = FdwCredentials::for('users');
         $schema   = (string) config('database.fdw.users.schema', 'public');
         $source   = (string) config('database.fdw.users.table', 'v_app_users');
 

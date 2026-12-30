@@ -43,12 +43,18 @@ class RequirePermissionMiddleware
         $userId   = (string) ($jwtUser['id'] ?? '');
         $cacheKey = "perm:{$userId}:{$permission}";
 
-        $has = Cache::remember($cacheKey, self::CACHE_TTL, function () use ($userId, $permission): bool {
-            return DB::table('user_resolved_permissions')
-                ->where('user_id', $userId)
-                ->where('permission_slug', $permission)
-                ->exists();
-        });
+        try {
+            $has = Cache::remember($cacheKey, self::CACHE_TTL, function () use ($userId, $permission): bool {
+                return DB::table('user_resolved_permissions')
+                    ->where('user_id', $userId)
+                    ->where('permission_slug', $permission)
+                    ->exists();
+            });
+        } catch (\Throwable $e) {
+            report($e);
+
+            return AuthErrorResponse::unavailable();
+        }
 
         if (! $has) {
             // Generic message: do not leak the required permission slug in the

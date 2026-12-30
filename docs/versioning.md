@@ -24,7 +24,7 @@ Mientras estemos en 0.x:
 
 - **Solo la versión más reciente** recibe parches mientras estemos en 0.x.
 - Tras 1.0: soporte de la N-1 minor durante 3 meses.
-- Solo PHP 8.4+, Node 20+, Laravel 11+, React 18+. Sin LTS-juggling.
+- Solo PHP 8.4+, Node 20+, Laravel 13, React 18+. Sin LTS-juggling.
 
 ## Sincronización entre paquetes
 

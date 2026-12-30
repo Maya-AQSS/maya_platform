@@ -77,6 +77,12 @@ app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 {{- end -}}
 
+{{/* El token de la ServiceAccount solo lo usa el Vault Agent: sin Vault no se monta, salvo que la app lo pida. */}}
+{{- define "maya-common.automountToken" -}}
+{{- $token := .Values.serviceAccount.automountServiceAccountToken -}}
+{{- if kindIs "bool" $token }}{{ $token }}{{ else }}{{ .Values.vault.enabled }}{{ end -}}
+{{- end -}}
+
 {{- define "maya-common.vaultRole" -}}
 {{- default (include "maya-common.fullname" .) .Values.vault.role -}}
 {{- end -}}
@@ -138,6 +144,31 @@ checksum/config: {{ include "maya-common.configmap" . | sha256sum }}
 - secretRef:
     name: {{ required "secret.externalName es obligatorio con vault.enabled=false" .Values.secret.externalName }}
 {{- end }}
+{{- end -}}
+
+{{/*
+  Sin Vault, el Secret llega entero por envFrom, también views.passwordKey. En Kubernetes `env` gana a
+  `envFrom`: con esta entrada la clave queda vacía en todos los pods menos en el Job views.
+*/}}
+{{- define "maya-common.hideViewsPassword" -}}
+{{- if and (not .Values.vault.enabled) .Values.views.passwordKey -}}
+- name: {{ .Values.views.passwordKey }}
+  value: ""
+{{- end -}}
+{{- end -}}
+
+{{/* Bloque `env` de un Deployment de backend. Uso: (dict "root" . "extra" .Values.api.extraEnv) */}}
+{{- define "maya-common.backendEnv" -}}
+{{- $hidden := include "maya-common.hideViewsPassword" .root -}}
+{{- if or $hidden .extra -}}
+env:
+  {{- with $hidden }}
+  {{- . | nindent 2 }}
+  {{- end }}
+  {{- with .extra }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+{{- end -}}
 {{- end -}}
 
 {{/* Misma configuración que el ConfigMap, como lista `env` (para el Job de migración). */}}
@@ -211,7 +242,7 @@ imagePullSecrets:
   {{- toYaml . | nindent 2 }}
 {{- end }}
 serviceAccountName: {{ include "maya-common.serviceAccountName" . }}
-automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+automountServiceAccountToken: {{ include "maya-common.automountToken" . }}
 securityContext:
   {{- toYaml .Values.podSecurityContext | nindent 2 }}
 {{- end -}}

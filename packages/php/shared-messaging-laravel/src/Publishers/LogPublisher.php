@@ -2,8 +2,8 @@
 
 namespace Maya\Messaging\Publishers;
 
-use Illuminate\Support\Facades\Log;
 use Maya\Messaging\Contracts\MessagePublisher;
+use Maya\Messaging\Support\LocalLog;
 use Throwable;
 
 /**
@@ -13,9 +13,9 @@ use Throwable;
  * Severity must be one of: critical | high | medium | low | other.
  * Anything unrecognized is mapped to "other".
  *
- * Log events are intentionally NOT retried via RetryAmqpPublishJob: volume is high,
- * retrying delayed logs has low operational value, and they are already persisted to
- * disk via the 'daily' channel.
+ * Log events are intentionally NOT retried via RetryAmqpPublishJob: volume is high and
+ * retrying delayed logs has low operational value. If the publish fails, the whole event
+ * goes to {@see LocalLog} instead, and publish() does not throw.
  */
 class LogPublisher
 {
@@ -58,11 +58,12 @@ class LogPublisher
                 payload: $payload,
             );
         } catch (Throwable $e) {
-            Log::warning('log.publish_failed', [
+            LocalLog::write(LocalLog::levelFor($severity), 'log.publish_failed', [
                 'exchange'  => $this->exchange,
                 'app'       => $app,
                 'severity'  => $severity,
                 'error'     => $e->getMessage(),
+                'log'       => $payload,
             ]);
         }
     }

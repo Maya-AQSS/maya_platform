@@ -124,16 +124,7 @@ return new class extends Migration
               AND u.active = true
         ");
 
-        $appUser = config('database.connections.pgsql.username');
-        if (is_string($appUser) && $appUser !== '') {
-            try {
-                foreach ([self::REL_FDW_TABLE, self::EMPLOYEE_FDW_TABLE] as $ft) {
-                    DB::statement('REVOKE INSERT, UPDATE, DELETE ON '.$ft.' FROM "'.$appUser.'"');
-                    DB::statement('GRANT SELECT ON '.$ft.' TO "'.$appUser.'"');
-                }
-            } catch (\Throwable $e) {
-                logger()->warning('FDW user_course_modules grants: '.$e->getMessage());
-            }
-        }
+        PostgresFdwMigration::revokeAppUserWriteOnFdwRelation(self::REL_FDW_TABLE);
+        PostgresFdwMigration::revokeAppUserWriteOnFdwRelation(self::EMPLOYEE_FDW_TABLE);
     }
 };

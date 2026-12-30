@@ -2,11 +2,13 @@
 
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Maya\Messaging\Contracts\AuditableEvent;
 use Maya\Messaging\Contracts\MessagePublisher;
 use Maya\Messaging\Listeners\RecordAuditableEvent;
 use Maya\Messaging\Publishers\AuditPublisher;
 use Mockery as m;
+use Monolog\Handler\TestHandler;
 
 afterEach(fn () => m::close());
 
@@ -157,4 +159,37 @@ it('wildcard listener does NOT publish if the transaction rolls back', function 
     }
 
     expect($publishedCount)->toBe(0);
+});
+
+it('un evento que no se puede auditar queda en el log y no arrastra a los demás', function () {
+    config(['logging.default' => 'memoria', 'logging.channels.memoria' => ['driver' => 'monolog', 'handler' => TestHandler::class]]);
+    $published = [];
+    $messagePublisher = m::mock(MessagePublisher::class);
+    $messagePublisher->shouldReceive('publish')->andReturnUsing(function ($exchange, $key, $payload) use (&$published) {
+        $published[] = $payload['entity_id'];
+    });
+    app()->instance(AuditPublisher::class, new AuditPublisher(publisher: $messagePublisher, exchange: 'maya.audit'));
+
+    DB::transaction(function () {
+        FakeApprovedEvent::dispatch('doc-1', 'operator');
+        event(new class('doc-2', 'operator', 'motivo privado') extends FakeApprovedEvent {
+            public function __construct(string $entityId, string $userId, public readonly string $reason)
+            {
+                parent::__construct($entityId, $userId);
+            }
+
+            public function toAuditPayload(): array
+            {
+                throw new RuntimeException('relación ilegible');
+            }
+        });
+        FakeApprovedEvent::dispatch('doc-3', 'operator');
+    });
+
+    expect($published)->toBe(['doc-1', 'doc-3']);
+    $records = Log::channel('memoria')->getLogger()->getHandlers()[0]->getRecords();
+    expect($records)->toHaveCount(1)
+        ->and($records[0]->level->getName())->toBe('CRITICAL')
+        ->and($records[0]->context['ids'])->toBe(['entityId' => 'doc-2', 'userId' => 'operator'])
+        ->and($records[0]->context['error'])->toBe('relación ilegible');
 });
