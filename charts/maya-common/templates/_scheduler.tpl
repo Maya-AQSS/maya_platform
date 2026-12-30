@@ -36,9 +36,8 @@ spec:
           args: ["scheduler"]
           envFrom:
             {{- include "maya-common.envFrom" . | nindent 12 }}
-          {{- with .Values.scheduler.extraEnv }}
-          env:
-            {{- toYaml . | nindent 12 }}
+          {{- with include "maya-common.backendEnv" (dict "root" . "extra" .Values.scheduler.extraEnv) }}
+          {{- . | nindent 10 }}
           {{- end }}
           {{- with .Values.scheduler.livenessProbe }}
           livenessProbe:

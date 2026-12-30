@@ -83,8 +83,58 @@ np = docs[(\"NetworkPolicy\", \"maya-prueba-views\")]
 assert [t[\"to\"][0][\"ipBlock\"][\"cidr\"] for t in np[\"spec\"][\"egress\"] if \"ipBlock\" in t[\"to\"][0]] == [\"10.0.0.1/32\"]
 ' $W/dev.yaml"
 
+# Lo que ve cada pod de backend con un Secret externo que trae la clave: `env` gana a `envFrom`.
+# Salida: <tipo>/<componente> <origen de la clave> <¿monta el token?> <variables repetidas en env>
+claves() { python3 -c '
+import sys, yaml
+for d in yaml.safe_load_all(sys.stdin):
+    if not d or d["kind"] not in ("Deployment", "Job"):
+        continue
+    pod = d["spec"]["template"]["spec"]
+    c = pod["containers"][0]
+    env = c.get("env") or []
+    names = [e["name"] for e in env]
+    secrets = [s["secretRef"]["name"] for s in c.get("envFrom", []) if "secretRef" in s]
+    own = [e for e in env if e["name"] == "MAYA_APPS_VIEWS_PASSWORD"]
+    if own and "valueFrom" in own[0]:
+        origin = "propio:" + own[0]["valueFrom"]["secretKeyRef"]["name"]
+    elif own:
+        origin = "vacia" if own[0]["value"] == "" else "en-claro"
+    else:
+        origin = "secret:" + ",".join(secrets) if secrets else "-"
+    print(d["kind"] + "/" + c["name"], origin, ",".join(secrets) or "-", str(pod.get("automountServiceAccountToken")).lower(), len(names) - len(set(names)))'; }
+
+sin_vault=(--set vault.enabled=false --set secret.externalName=general --set scheduler.enabled=true
+           --set 'api.extraEnv[0].name=PROPIA' --set-string 'api.extraEnv[0].value=1')
+render "${sin_vault[@]}" > "$W/ext.yaml"
+claves < "$W/ext.yaml" | sort > "$W/ext.txt"
+cat > "$W/ext.ok" <<'EOF'
+Deployment/api vacia general false 0
+Deployment/reverb vacia general false 0
+Deployment/scheduler vacia general false 0
+Deployment/web - - false 0
+Deployment/worker vacia general false 0
+Job/migrate vacia general false 0
+Job/views secret:general general false 0
+EOF
+check "sin Vault: solo el Job views recibe la contraseña; nadie monta el token de la ServiceAccount" \
+  "diff $W/ext.ok $W/ext.txt"
+check "sin Vault: api conserva sus extraEnv, y reverb y migrate lo suyo" \
+  "grep -q 'name: PROPIA' $W/ext.yaml && grep -q 'name: MAYA_REVERB_PORT' $W/ext.yaml && grep -q 'name: MAYA_WAIT_FOR_DB' $W/ext.yaml"
+
+render "${sin_vault[@]}" --set views.secretName=vistas > "$W/own.yaml"
+check "views.secretName: el Job views la toma de su Secret y conserva el general" \
+  "diff <(sed 's/^Job.views .*/Job\/views propio:vistas general false 0/' $W/ext.ok) <(claves < $W/own.yaml | sort)"
+
+check "con Vault: sin entradas de la contraseña en env y con el token montado" \
+  "! grep -q 'name: MAYA_APPS_VIEWS_PASSWORD' $W/out.yaml && [ \"\$(claves < $W/out.yaml | awk '{print \$4}' | sort | uniq -c | xargs)\" = '1 false 5 true' ]"
+render --set serviceAccount.automountServiceAccountToken=false > "$W/token-no.yaml"
+render "${sin_vault[@]}" --set serviceAccount.automountServiceAccountToken=true > "$W/token-si.yaml"
+check "serviceAccount.automountServiceAccountToken manda en los dos sentidos" \
+  "! claves < $W/token-no.yaml | grep -q ' true ' && claves < $W/token-si.yaml | grep -q '^Deployment/api .* true '"
+
 if command -v kubeconform >/dev/null 2>&1; then
-  check "kubeconform" "kubeconform -strict -summary $W/out.yaml $W/dev.yaml > $W/kc.txt 2>&1"
+  check "kubeconform" "kubeconform -strict -summary $W/out.yaml $W/dev.yaml $W/ext.yaml $W/own.yaml > $W/kc.txt 2>&1"
 fi
 
 [ "$fallos" = 0 ] && echo "views.sh: todo bien" || { echo "views.sh: $fallos fallos"; exit 1; }

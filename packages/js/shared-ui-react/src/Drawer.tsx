@@ -70,10 +70,11 @@ export function Drawer({
         role="dialog"
         aria-modal="true"
         className={[
-          'fixed top-12 h-[calc(100vh-3rem)] max-w-full',
-          'bg-ui-card dark:bg-ui-dark-card border-ui-border dark:border-ui-dark-border shadow-2xl z-50 flex flex-col',
+          'fixed top-[var(--topbar-h,3rem)] h-[calc(100vh-var(--topbar-h,3rem))] max-w-full',
+          'bg-ui-card dark:bg-ui-dark-card border-ui-border dark:border-ui-dark-border shadow-dropdown z-50 flex flex-col',
           WIDTH_CLASS[width],
           SIDE_CLASS[side],
+          side === 'right' ? 'motion-safe:animate-slide-in-right' : 'motion-safe:animate-slide-in-left',
         ].join(' ')}
       >
         <div className="flex items-center justify-between px-6 py-4 border-b border-ui-border dark:border-ui-dark-border shrink-0">

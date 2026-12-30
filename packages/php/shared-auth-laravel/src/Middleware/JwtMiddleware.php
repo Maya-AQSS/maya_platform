@@ -3,6 +3,9 @@
 namespace Maya\Auth\Middleware;
 
 use Maya\Auth\Contracts\JwksServiceInterface;
+use Maya\Auth\Exceptions\ExpiredTokenException;
+use Maya\Auth\Exceptions\InvalidTokenException;
+use Maya\Auth\Exceptions\JwksUnavailableException;
 use Maya\Auth\Http\AuthErrorResponse;
 use Closure;
 use Illuminate\Http\Request;
@@ -17,8 +20,10 @@ use Lcobucci\JWT\Token\RegisteredClaims;
 use Lcobucci\JWT\Validation\Constraint\IssuedBy;
 use Lcobucci\JWT\Validation\Constraint\SignedWith;
 use Lcobucci\JWT\Validation\Constraint\LooseValidAt;
+use Lcobucci\JWT\Validation\RequiredConstraintsViolated;
 use Psr\Clock\ClockInterface;
 use RuntimeException;
+use SensitiveParameter;
 use Symfony\Component\HttpFoundation\Response;
 
 class JwtMiddleware
@@ -48,41 +53,77 @@ class JwtMiddleware
                 return $next($request);
             }
 
-            $this->logAuthFailure($request, null, 'Missing Authorization header');
+            $this->logAuthFailure($request, 'Missing Authorization header', isExpected: true);
             return AuthErrorResponse::missingToken();
         }
 
         // Configuration guard — fail loudly before processing any token in non-testing environments
-        $audience = config('auth.jwt_audience');
-        if ((! is_string($audience) || trim($audience) === '') && ! app()->environment('testing')) {
-            throw new RuntimeException('AUTH_JWT_AUDIENCE is not configured');
+        if (! app()->environment('testing')) {
+            $this->assertConfigured('auth.jwt_audience', 'AUTH_JWT_AUDIENCE');
+            $this->assertConfigured('auth.jwt_issuer', 'JWT_ISSUER');
+            $this->assertConfigured('auth.jwks_url', 'JWKS_URL');
         }
 
         try {
             $claims = $this->validateAndExtractClaims($token);
             $this->setCurrentUser($request, $claims);
-        } catch (\Throwable $e) {
-            $this->logAuthFailure($request, $token, $e->getMessage());
+        } catch (ExpiredTokenException $e) {
+            $this->logAuthFailure($request, $e->getMessage(), isExpected: true, errorCode: 'JWT-EXPIRED');
             return AuthErrorResponse::unauthenticated();
+        } catch (InvalidTokenException $e) {
+            $this->logAuthFailure($request, $e->getMessage());
+            return AuthErrorResponse::unauthenticated();
+        } catch (\Throwable $e) {
+            // Avería, no token malo: con un 401 el frontend cerraría la sesión de todos.
+            if (! $e instanceof JwksUnavailableException || $this->isFirstInAMinute('jwks')) {
+                report($e);
+            }
+            return AuthErrorResponse::unavailable();
         }
 
         return $next($request);
     }
 
-    private function logAuthFailure(Request $request, ?string $token, string $reason): void
+    private function assertConfigured(string $key, string $envName): void
     {
-        // Token caducado = ruido esperado en cada ráfaga de refetchOnWindowFocus.
-        // Lo bajamos a `info` para que el canal `rabbit` (filtro >= warning) no lo
-        // reenvíe a maya.logs, pero sigue en el log diario para auditoría local.
-        $isExpired = str_contains($reason, 'The token is expired');
-        $level = $isExpired ? 'info' : 'warning';
+        $value = config($key);
+
+        if (! is_string($value) || trim($value) === '') {
+            throw new RuntimeException("{$envName} is not configured");
+        }
+    }
+
+    /**
+     * El canal `rabbit` (filtro >= warning) lleva los avisos al registro central, y cualquiera puede
+     * provocar uno sin tener cuenta: los fallos esperados (sin token, o caducado tras un
+     * refetchOnWindowFocus) y los repetidos se quedan en `info`, en el log de la app.
+     */
+    private function logAuthFailure(
+        Request $request,
+        string $reason,
+        bool $isExpected = false,
+        string $errorCode = 'JWT-INVALID',
+    ): void {
+        $level = $isExpected || ! $this->isFirstInAMinute("{$request->ip()}|{$reason}") ? 'info' : 'warning';
 
         Log::log($level, 'JWT authentication failed', [
             'ip'         => $request->ip(),
             'user_agent' => $request->userAgent(),
             'reason'     => $reason,
-            'error_code' => $isExpired ? 'JWT-EXPIRED' : 'JWT-INVALID',
+            'error_code' => $errorCode,
         ]);
+    }
+
+    private function isFirstInAMinute(string $failure): bool
+    {
+        $key = 'jwt_failure:'.sha1($failure);
+
+        try {
+            return Cache::add($key, 1, 60);
+        } catch (\Throwable) {
+            // Sin la caché común, el límite pasa a los ficheros de este pod.
+            return rescue(fn (): bool => Cache::store('file')->add($key, 1, 60), true, false);
+        }
     }
 
     private function extractToken(Request $request): ?string
@@ -96,20 +137,20 @@ class JwtMiddleware
         return substr($header, 7);
     }
 
-    private function validateAndExtractClaims(string $rawToken): array
+    private function validateAndExtractClaims(#[SensitiveParameter] string $rawToken): array
     {
         // Extraer kid del header sin validar aún (necesitamos la clave primero)
         $parts = explode('.', $rawToken);
 
         if (count($parts) !== 3) {
-            throw new RuntimeException('Malformed JWT');
+            throw new InvalidTokenException('Malformed JWT');
         }
 
         $header = json_decode(base64_decode(strtr($parts[0], '-_', '+/')), true);
         $kid    = $header['kid'] ?? null;
 
-        if ($kid === null) {
-            throw new RuntimeException('JWT missing kid header');
+        if (! is_string($kid)) {
+            throw new InvalidTokenException('JWT missing kid header');
         }
 
         $publicKey = InMemory::plainText($this->jwksService->getPublicKey($kid));
@@ -133,13 +174,30 @@ class JwtMiddleware
 
         $config->setValidationConstraints(...$constraints);
 
-        $token = $config->parser()->parse($rawToken);
-        $config->validator()->assert($token, ...$config->validationConstraints());
+        // Las excepciones de lcobucci no se encadenan: su traza lleva el token como argumento. Y al
+        // leerlo, su mensaje puede citar el contenido, que aún no se sabe de quién es.
+        try {
+            $token = $config->parser()->parse($rawToken);
+        } catch (\Throwable $e) {
+            throw new InvalidTokenException('JWT could not be parsed: '.class_basename($e));
+        }
+
+        try {
+            $config->validator()->assert($token, ...$config->validationConstraints());
+        } catch (RequiredConstraintsViolated $e) {
+            $violated = array_column($e->violations(), 'constraint');
+
+            throw $violated === [LooseValidAt::class] && $token->isExpired(new \DateTimeImmutable())
+                ? new ExpiredTokenException($e->getMessage())
+                : new InvalidTokenException($e->getMessage());
+        } catch (\Throwable $e) {
+            throw new RuntimeException('JWT signature could not be checked: '.$e->getMessage());
+        }
 
         // LooseValidAt solo comprueba `exp` si viene: un token sin caducidad valdría para
         // siempre. StrictValidAt no sirve porque exige también `nbf`, que Keycloak no emite.
         if (! $token->claims()->has(RegisteredClaims::EXPIRATION_TIME)) {
-            throw new RuntimeException('JWT missing exp claim');
+            throw new InvalidTokenException('JWT missing exp claim');
         }
 
         $claims = $token->claims()->all();
@@ -166,7 +224,7 @@ class JwtMiddleware
         $type = $claims['typ'] ?? null;
 
         if ($type !== self::ACCESS_TOKEN_TYPE) {
-            throw new RuntimeException(sprintf(
+            throw new InvalidTokenException(sprintf(
                 'JWT is not an access token. expected typ=%s, typ=%s',
                 self::ACCESS_TOKEN_TYPE,
                 is_string($type) ? $type : 'null',
@@ -213,7 +271,7 @@ class JwtMiddleware
             }
         }
 
-        throw new RuntimeException(
+        throw new InvalidTokenException(
             sprintf(
                 'JWT audience mismatch. expected=%s, aud=%s, azp=%s',
                 $expectedAudience,
@@ -224,7 +282,7 @@ class JwtMiddleware
     }
 
     /**
-     * Construye el perfil del usuario a partir de los claims JWT y lo cachea en Redis (TTL 15 min).
+     * Construye el perfil del usuario a partir de los claims JWT y lo cachea en Redis (TTL 5 min).
      * El perfil se deposita en el atributo 'jwt_user' del request.
      * Auth::user() / $request->user() lo resuelven de forma diferida a través del guard
      * 'api' (jwt-token) registrado en AppServiceProvider::boot().
@@ -234,39 +292,32 @@ class JwtMiddleware
         $userId = $claims['sub'] ?? null;
 
         if ($userId === null) {
-            throw new RuntimeException('JWT missing sub claim');
+            throw new InvalidTokenException('JWT missing sub claim');
         }
 
-        // Include a hash of security-sensitive claims so a role revocation in Keycloak
-        // causes a cache miss on the next request (instead of serving stale roles for 15 min).
-        // JSON_THROW_ON_ERROR prevents a silent json_encode failure from producing sha1('')
-        // which would make all failing users share the same cache key (identity confusion).
-        $claimHash = substr(sha1(json_encode([
-            $claims['realm_access']['roles'] ?? [],
-            $claims['scope'] ?? '',
-            $claims['email'] ?? '',
-        ], JSON_THROW_ON_ERROR)), 0, 8);
+        $profile = [
+            'id'                  => $claims['sub'],
+            'email'               => $claims['email'] ?? null,
+            'name'                => $claims['name'] ?? null,
+            'first_name'          => $claims['given_name'] ?? null,
+            'last_name'           => $claims['family_name'] ?? null,
+            'username'            => $claims['preferred_username'] ?? $claims['username'] ?? null,
+            'department'          => $claims['department'] ?? $claims['departamento'] ?? null,
+            'organization_id'     => $claims['organization_id'] ?? $claims['org_id'] ?? null,
+            'roles'               => $claims['realm_access']['roles'] ?? [],
+            'locale'              => $claims['locale'] ?? null,
+            'scope'               => $claims['scope'] ?? '',
+            // El contexto académico (study_type_ids/study_ids/module_ids/team_ids) NO
+            // viene del JWT — se resuelve en AcademicDataReader leyendo Odoo vía FDW.
+            // Mantener aquí sólo identidad y permisos de Keycloak.
+        ];
 
-        $cacheKey = "jwt_user:{$userId}:{$claimHash}";
+        // La clave lleva todo el perfil: un cambio en Keycloak (retirar un rol, corregir el
+        // departamento) se ve con el siguiente token y no al caducar la entrada.
+        // JSON_THROW_ON_ERROR: un json_encode fallido daría sha1('') y una clave común.
+        $profileHash = sha1(json_encode($profile, JSON_THROW_ON_ERROR));
 
-        $profile = Cache::remember($cacheKey, 300, function () use ($claims) {
-            return [
-                'id'                  => $claims['sub'],
-                'email'               => $claims['email'] ?? null,
-                'name'                => $claims['name'] ?? null,
-                'first_name'          => $claims['given_name'] ?? null,
-                'last_name'           => $claims['family_name'] ?? null,
-                'username'            => $claims['preferred_username'] ?? $claims['username'] ?? null,
-                'department'          => $claims['department'] ?? $claims['departamento'] ?? null,
-                'organization_id'     => $claims['organization_id'] ?? $claims['org_id'] ?? null,
-                'roles'               => $claims['realm_access']['roles'] ?? [],
-                'locale'              => $claims['locale'] ?? null,
-                'scope'               => $claims['scope'] ?? '',
-                // El contexto académico (study_type_ids/study_ids/module_ids/team_ids) NO
-                // viene del JWT — se resuelve en AcademicDataReader leyendo Odoo vía FDW.
-                // Mantener aquí sólo identidad y permisos de Keycloak.
-            ];
-        });
+        $profile = Cache::remember("jwt_user:{$userId}:{$profileHash}", 300, static fn (): array => $profile);
 
         $request->attributes->set('jwt_user', $profile);
 

@@ -16,8 +16,8 @@ export function Table({ children, className = '', ...props }: BaseProps<'table'>
 
 export function TableHead({ children, className = '', ...props }: BaseProps<'thead'>) {
   const merged = className
-    ? `bg-ui-body dark:bg-ui-dark-bg ${className}`
-    : 'bg-ui-body dark:bg-ui-dark-bg'
+    ? `bg-ui-thead dark:bg-ui-dark-thead ${className}`
+    : 'bg-ui-thead dark:bg-ui-dark-thead'
   return (
     <thead className={merged} {...props}>
       {children}
@@ -46,8 +46,8 @@ export function TableRow({ children, className = '', ...props }: BaseProps<'tr'>
 
 export function TableHeader({ children, className = '', ...props }: BaseProps<'th'>) {
   const merged = className
-    ? `px-4 py-2.5 text-left text-xs uppercase tracking-wide text-text-secondary dark:text-text-dark-primary/90 font-semibold ${className}`
-    : 'px-4 py-2.5 text-left text-xs uppercase tracking-wide text-text-secondary dark:text-text-dark-primary/90 font-semibold'
+    ? `px-3.5 py-2.5 text-left text-2xs uppercase tracking-[0.04em] text-text-secondary dark:text-text-dark-secondary font-bold ${className}`
+    : 'px-3.5 py-2.5 text-left text-2xs uppercase tracking-[0.04em] text-text-secondary dark:text-text-dark-secondary font-bold'
   return (
     <th className={merged} {...props}>
       {children}

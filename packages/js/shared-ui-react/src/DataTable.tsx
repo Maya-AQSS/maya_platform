@@ -273,8 +273,7 @@ function FlipCard({ face, flipCardLabel, flipLabel }: { face: FlipCardFace; flip
     <div className={`relative ${containerShape} [perspective:1200px]`}>
       <div
         className={[
-          'relative w-full h-full transition-transform duration-500 ease-out',
-          'motion-reduce:transition-none',
+          'relative w-full h-full',
           '[transform-style:preserve-3d]',
           flipped ? '[transform:rotateY(180deg)]' : '',
         ].join(' ')}
@@ -285,7 +284,7 @@ function FlipCard({ face, flipCardLabel, flipLabel }: { face: FlipCardFace; flip
             'absolute inset-0 [backface-visibility:hidden]',
             'rounded-2xl overflow-hidden border border-ui-border dark:border-ui-dark-border',
             'bg-ui-card dark:bg-ui-dark-card',
-            'shadow-[0_10px_20px_-10px_rgba(15,23,42,0.18),0_2px_4px_-2px_rgba(15,23,42,0.12)] dark:shadow-none',
+            'shadow-card',
             'flex flex-col',
           ].join(' ')}
         >
@@ -311,7 +310,7 @@ function FlipCard({ face, flipCardLabel, flipLabel }: { face: FlipCardFace; flip
             ) : (
               <div className="w-full h-full bg-gradient-primary flex items-center justify-center px-4">
                 {face.title ? (
-                  <span className="text-text-inverse text-2xl font-bold tracking-tight text-center line-clamp-3 drop-shadow-[0_2px_6px_rgba(0,0,0,0.25)]">
+                  <span className="text-text-inverse text-2xl font-bold tracking-tight text-center line-clamp-3">
                     {face.title}
                   </span>
                 ) : null}
@@ -324,7 +323,7 @@ function FlipCard({ face, flipCardLabel, flipLabel }: { face: FlipCardFace; flip
               title={flipLabel}
               className={[
                 'absolute top-2 right-2 inline-flex items-center justify-center w-8 h-8 rounded-full',
-                'bg-ui-card/85 dark:bg-ui-dark-card/85 backdrop-blur-sm',
+                'bg-ui-card dark:bg-ui-dark-card',
                 'text-odoo-purple dark:text-odoo-dark-purple',
                 'border border-ui-border-l dark:border-ui-dark-border-l',
                 'shadow-sm hover:bg-ui-card dark:hover:bg-ui-dark-card transition-colors',
@@ -369,7 +368,7 @@ function FlipCard({ face, flipCardLabel, flipLabel }: { face: FlipCardFace; flip
             'absolute inset-0 [backface-visibility:hidden] [transform:rotateY(180deg)]',
             'rounded-2xl overflow-hidden border border-ui-border dark:border-ui-dark-border',
             'bg-ui-card dark:bg-ui-dark-card',
-            'shadow-[0_10px_20px_-10px_rgba(15,23,42,0.18),0_2px_4px_-2px_rgba(15,23,42,0.12)] dark:shadow-none',
+            'shadow-card',
             'flex flex-col',
           ].join(' ')}
         >
@@ -380,7 +379,7 @@ function FlipCard({ face, flipCardLabel, flipLabel }: { face: FlipCardFace; flip
             title={flipLabel}
             className={[
               'absolute top-2 right-2 z-10 inline-flex items-center justify-center w-8 h-8 rounded-full',
-              'bg-ui-card/85 dark:bg-ui-dark-card/85 backdrop-blur-sm',
+              'bg-ui-card dark:bg-ui-dark-card',
               'text-odoo-purple dark:text-odoo-dark-purple',
               'border border-ui-border-l dark:border-ui-dark-border-l',
               'shadow-sm hover:bg-ui-card dark:hover:bg-ui-dark-card transition-colors',
@@ -606,7 +605,7 @@ export function DataTable<T>({
     <div
       className={[
         'rounded-2xl border border-ui-border-l dark:border-ui-dark-border',
-        'bg-ui-card dark:bg-ui-dark-card shadow-sm',
+        'bg-ui-card dark:bg-ui-dark-card shadow-card',
         className,
       ].join(' ').trim()}
     >
@@ -653,13 +652,13 @@ export function DataTable<T>({
                 className={[
                   'inline-flex items-center gap-2 h-9 px-3 rounded-md border text-sm font-medium transition-colors',
                   'bg-ui-card dark:bg-ui-dark-card text-text-primary dark:text-text-dark-primary',
-                  filtersOpen
-                    ? 'border-odoo-purple/60 dark:border-odoo-dark-purple/60 bg-odoo-purple/8 dark:bg-odoo-dark-purple/15'
-                    : 'border-odoo-purple/30 dark:border-odoo-dark-purple/40 hover:bg-odoo-purple/8 dark:hover:bg-odoo-dark-purple/15 hover:border-odoo-purple/55 dark:hover:border-odoo-dark-purple/60',
+                  filtersOpen || filtersActiveCount > 0
+                    ? 'border-odoo-purple/50 bg-odoo-purple/8'
+                    : 'border-ui-border dark:border-ui-dark-border hover:bg-ui-body dark:hover:bg-ui-dark-bg',
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-odoo-purple/35',
                 ].join(' ')}
               >
-                <span className="text-odoo-purple dark:text-odoo-dark-purple">
+                <span className="text-text-secondary dark:text-text-dark-secondary">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
                   </svg>
@@ -778,7 +777,7 @@ export function DataTable<T>({
           className="px-4 py-3 border-b border-ui-border-l dark:border-ui-dark-border-l bg-ui-body/40 dark:bg-ui-dark-bg/30"
         >
           {/* Subblock card que envuelve los filtros — estilo visual DMS. */}
-          <div className="rounded-lg border border-ui-border dark:border-ui-dark-border bg-ui-card dark:bg-ui-dark-card px-4 py-3 shadow-sm">
+          <div className="rounded-lg border border-ui-border dark:border-ui-dark-border bg-ui-card dark:bg-ui-dark-card px-4 py-3">
             <div
               className="grid gap-3 items-end"
               style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}
@@ -847,10 +846,10 @@ export function DataTable<T>({
                     className={[
                       'rounded-2xl border border-ui-border dark:border-ui-dark-border',
                       'bg-ui-card dark:bg-ui-dark-card p-4 h-full flex flex-col gap-2',
-                      'shadow-[0_10px_20px_-10px_rgba(15,23,42,0.18),0_2px_4px_-2px_rgba(15,23,42,0.12)] dark:shadow-none',
+                      'shadow-card',
                       'transition',
                       clickable
-                        ? 'cursor-pointer hover:-translate-y-0.5 hover:shadow-[0_14px_24px_-12px_rgba(15,23,42,0.25),0_4px_8px_-4px_rgba(15,23,42,0.14)] dark:hover:shadow-none hover:border-odoo-purple/40 dark:hover:border-odoo-dark-purple/50'
+                        ? 'cursor-pointer motion-safe:hover:-translate-y-px hover:shadow-card-md hover:border-odoo-purple/40 dark:hover:border-odoo-dark-purple/50'
                         : '',
                       rowClassName?.(row, i) ?? '',
                     ].join(' ').trim()}
@@ -863,9 +862,9 @@ export function DataTable<T>({
           )}
         </div>
       ) : (
-      <div className={['overflow-x-auto', loading && rows.length > 0 ? 'opacity-90' : ''].join(' ').trim()}>
+      <div className={['overflow-x-auto first:rounded-t-2xl last:rounded-b-2xl', loading && rows.length > 0 ? 'opacity-90' : ''].join(' ').trim()}>
       <table className="min-w-full text-sm">
-        <thead className="bg-ui-body/60 dark:bg-ui-dark-bg/40">
+        <thead className="bg-ui-thead dark:bg-ui-dark-thead">
           <tr>
             {visibleColumns.map((col) => {
               const sortIcon = col.sortable
@@ -879,7 +878,7 @@ export function DataTable<T>({
                   scope="col"
                   style={col.width ? { width: col.width, minWidth: col.width } : undefined}
                   className={[
-                    'px-4 py-3 text-xs uppercase tracking-[0.08em] font-semibold',
+                    'px-3.5 py-2.5 text-2xs uppercase tracking-[0.04em] font-bold',
                     'text-text-secondary dark:text-text-dark-secondary',
                     'border-b border-ui-border-l dark:border-ui-dark-border-l',
                     alignClass(col.align),
@@ -915,9 +914,9 @@ export function DataTable<T>({
         <tbody>
           {loading && rows.length === 0 ? (
             Array.from({ length: loadingRows }).map((_, i) => (
-              <tr key={`sk-${i}`} style={{ height: 52 }} className="border-b last:border-0 border-ui-border-l dark:border-ui-dark-border-l">
+              <tr key={`sk-${i}`} style={{ height: 44 }} className="border-b last:border-0 border-ui-border-l dark:border-ui-dark-border-l">
                 {visibleColumns.map((col) => (
-                  <td key={col.id} className="px-4 py-2 align-middle">
+                  <td key={col.id} className="px-3.5 py-2 align-middle">
                     <div className="h-3 w-3/4 rounded bg-ui-border-l/60 dark:bg-ui-dark-border-l/40 animate-pulse" />
                   </td>
                 ))}
@@ -939,7 +938,7 @@ export function DataTable<T>({
               return (
                 <tr
                   key={rowKey(row, i)}
-                  style={{ height: 52 }}
+                  style={{ height: 44 }}
                   className={[
                     'border-b last:border-0 border-ui-border-l dark:border-ui-dark-border-l',
                     'transition-colors',
@@ -954,7 +953,7 @@ export function DataTable<T>({
                     <td
                       key={col.id}
                       className={[
-                        'px-4 py-2 align-middle text-text-primary dark:text-text-dark-primary',
+                        'px-3.5 py-2 align-middle text-text-primary dark:text-text-dark-primary',
                         alignClass(col.align),
                         col.tdClassName ?? '',
                       ].join(' ').trim()}

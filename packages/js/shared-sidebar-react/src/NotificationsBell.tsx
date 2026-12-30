@@ -170,13 +170,13 @@ export function NotificationsBell({
         aria-expanded={open}
         aria-label={label}
         title={label}
-        className="relative flex items-center justify-center w-9 h-9 rounded-lg text-inherit hover:bg-current/10 transition-colors"
+        className="relative flex items-center justify-center w-9 h-9 rounded-md text-text-secondary dark:text-text-dark-secondary hover:text-odoo-purple hover:bg-ui-sidebar-hover dark:hover:bg-white/8 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-odoo-purple/40"
       >
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-[22px] h-[22px]" aria-hidden="true">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-5 h-5" aria-hidden="true">
           <path d="M10 2a6 6 0 00-6 6v3.586l-.707.707A1 1 0 004 14h12a1 1 0 00.707-1.707L16 11.586V8a6 6 0 00-6-6zM10 18a3 3 0 01-3-3h6a3 3 0 01-3 3z" />
         </svg>
         {unreadCount > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-danger text-text-inverse text-xs font-bold flex items-center justify-center">
+          <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-danger text-text-inverse text-2xs font-bold flex items-center justify-center">
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         )}
@@ -185,7 +185,7 @@ export function NotificationsBell({
       {open && (
         <div
           role="menu"
-          className="absolute left-0 top-full mt-1 w-80 max-w-[92vw] bg-ui-card dark:bg-ui-dark-card border border-ui-border dark:border-ui-dark-border rounded-md shadow-lg z-[210]"
+          className="fixed right-3 top-[calc(var(--topbar-h,3rem)+0.25rem)] w-80 max-w-[calc(100vw-1.5rem)] motion-safe:animate-fade-in-up bg-ui-card dark:bg-ui-dark-card border border-ui-border dark:border-ui-dark-border rounded-lg shadow-dropdown z-[210]"
         >
           <div className="px-3 py-2 flex items-center justify-between border-b border-ui-border dark:border-ui-dark-border">
             <span className="text-sm font-semibold text-text-primary dark:text-text-dark-primary">{label}</span>

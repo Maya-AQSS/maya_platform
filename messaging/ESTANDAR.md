@@ -82,10 +82,28 @@ Permisos que recibe cada servicio (los deriva el generador):
 ## 5. Mensajes
 
 - Propiedades AMQP: `content_type=application/json`, `delivery_mode=2`, `message_id` (UUID),
-  `timestamp` (segundos), `app_id`, cabecera `x-maya-schema-version: 1`. Las pone el paquete.
+  `timestamp` (segundos), `app_id`, `user_id` (el usuario de RabbitMQ de la app; el broker rechaza
+  uno ajeno), cabecera `x-maya-schema-version: 1`. Las pone el paquete. Ningún consumidor exige aún
+  `user_id`.
 - Consumidor idempotente por `message_id` (Redis, 24 h). Una notificación multicanal comparte
   `message_id` en todas sus copias.
-- Reintentos: `nack(requeue)` hasta 3 veces; después, DLQ.
+- Tamaño: un mensaje de más de 1 MB (`MAYA_MESSAGING_MAX_MESSAGE_BYTES`) va a la DLQ sin abrirlo. Basta
+  para logs y avisos. `audit.ingest` recibe bloques enteros de maya_dms (hasta 4,4 MB medidos), así que
+  maya_audit fija su propio tope. Quien lo suba, que suba también la memoria del consumidor: un JSON de
+  objetos pequeños ocupa unas 50 veces su tamaño.
+- Base de datos o caché caídas: el consumidor retiene lo que tenía repartido (`prefetch`) y espera a que
+  vuelvan, sin gastar intentos; el resto sigue en la cola. RabbitMQ corta a los 30 min un mensaje sin
+  confirmar: el consumidor se reinicia y sigue igual.
+- Repetidos: se descarta el mismo mensaje entero (identificador y contenido), no otro con el mismo id.
+- Reintentos: hasta 3, tras esperar 5, 15 y 30 s; después, DLQ. Mientras espera, el mensaje se queda
+  sin confirmar en el consumidor y los demás siguen procesándose. Van a la DLQ sin reintentar los
+  mensajes que no son un objeto JSON y los errores que se repetirían igual: los de programación y los
+  de datos (`SQLSTATE` 22, 23 y 54). Un consumidor solo descarta (ACK) el mensaje que da por
+  inválido (`UnrecoverableIngestionException`); si pierde la conexión, termina con error para que se
+  reinicie.
+- Si no se puede publicar, el mensaje se reintenta desde la cola de Laravel con el mismo `message_id`
+  (los logs van al log local de la app). Tras un fallo de conexión no se vuelve a intentar durante
+  `RABBITMQ_COOLDOWN` segundos (10), para no retrasar cada petición.
 - Payloads: contrato en `rabbitmq-contracts.md`. Un cambio incompatible sube
   `x-maya-schema-version` y convive con la versión anterior mientras haya consumidores antiguos.
 

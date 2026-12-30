@@ -14,7 +14,7 @@ type Props = LabelHTMLAttributes<HTMLLabelElement> & {
 export function FieldLabel({ children, required, requiredTitle, className = '', ...rest }: Props) {
   const { t } = useTranslation('common')
   const requiredLabel = requiredTitle ?? t('form.required', { defaultValue: 'Obligatorio' })
-  const base = 'block text-xs font-bold uppercase tracking-wider text-text-muted dark:text-text-dark-muted mb-1'
+  const base = 'block text-sm font-semibold text-text-primary dark:text-text-dark-primary mb-1'
   return (
     <label className={className ? `${base} ${className}` : base} {...rest}>
       {children}

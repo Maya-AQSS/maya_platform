@@ -20,6 +20,11 @@ name: Publish JS packages to npm
 # release job's GITHUB_TOKEN does NOT trigger `on: push` workflows (GitHub's
 # recursion guard), so the push trigger below only fires for hand-pushed tags.
 
+# Versión de prueba (sin tocar main): lanzar este workflow a mano sobre `develop` con
+# `version` = X.Y.Z-beta.N y `dry_run` = false. Sale en npm con la etiqueta `beta`, así que
+# `latest` no se mueve. NO crear un tag vX.Y.Z-beta.N: encaja con `v*.*.*`, y publicaría como
+# versión normal y propagaría también los paquetes PHP.
+
 on:
   push:
     tags: ['v*.*.*']
@@ -36,6 +41,11 @@ on:
         required: false
         default: 'true'
         type: string
+      version:
+        description: 'Versión de prueba X.Y.Z-beta.N; se publica con la etiqueta beta. Vacío = la de package.json'
+        required: false
+        default: ''
+        type: string
 
 jobs:
   matrix:
@@ -44,7 +54,7 @@ jobs:
     outputs:
       packages: ${{ steps.list.outputs.packages }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - id: list
         run: |
           packages=$(ls -1 packages/js | jq -R -s -c 'split("\n") | map(select(length > 0))')
@@ -62,21 +72,30 @@ jobs:
       matrix:
         package: ${{ fromJson(needs.matrix.outputs.packages) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # When called by release.yml, check out the freshly created tag so we
           # publish the released tree. For a tag push, github.ref already is the
           # tag; for workflow_dispatch it stays on the dispatched branch.
           ref: ${{ github.event_name == 'workflow_call' && format('v{0}', inputs.version) || github.ref }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
           scope: '@ceedcv-maya'
 
+      - name: Comprobar la versión de prueba
+        if: github.event_name == 'workflow_dispatch' && inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
+            echo "::error::A mano solo se publican versiones de prueba X.Y.Z-beta.N (recibido: $VERSION)"; exit 1
+          fi
+
       - name: Stamp version
-        if: github.event_name != 'workflow_dispatch'
+        if: github.event_name != 'workflow_dispatch' || inputs.version != ''
         working-directory: packages/js/${{ matrix.package }}
         env:
           # En un reusable workflow llamado con `uses:`, github.event_name es el
@@ -109,10 +128,13 @@ jobs:
         working-directory: packages/js/${{ matrix.package }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          EVENT: ${{ github.event_name }}
+          VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          dry="${{ inputs.dry_run }}"
-          if [ "$dry" = "true" ] && [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            npm publish --access public --provenance --dry-run
-          else
-            npm publish --access public --provenance
+          args=(--access public --provenance)
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            [ -z "$VERSION" ] || args+=(--tag beta)
+            [ "$DRY_RUN" != "true" ] || args+=(--dry-run)
           fi
+          npm publish "${args[@]}"

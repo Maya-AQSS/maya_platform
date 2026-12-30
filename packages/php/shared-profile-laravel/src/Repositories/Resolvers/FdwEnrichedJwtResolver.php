@@ -5,9 +5,9 @@ namespace Maya\Profile\Repositories\Resolvers;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Maya\Profile\Dtos\UserProfileDto;
 use Maya\Profile\Repositories\Contracts\UserProfileResolverInterface;
-use Throwable;
 
 /**
  * Resolver enriquecido: parte del DTO que produce {@see JwtPassthroughResolver}
@@ -28,9 +28,10 @@ use Throwable;
  * cada `/me` durante la sesión.
  *
  * Degradación: si la FDW no está disponible (entornos de test sin tabla,
- * conexión rota), devolvemos el DTO base sin `permissions`. El frontend
- * tratará la ausencia como «sin permisos cacheados» y se apoyará en las
- * respuestas 403 reales del middleware.
+ * conexión rota), lo registramos y devolvemos el DTO base sin `permissions`
+ * y con `_status.permissions = 'unavailable'`, que distingue «sin permisos»
+ * de «no se han podido leer». El frontend se apoyará en las respuestas 403
+ * reales del middleware.
  */
 final class FdwEnrichedJwtResolver implements UserProfileResolverInterface
 {
@@ -45,16 +46,16 @@ final class FdwEnrichedJwtResolver implements UserProfileResolverInterface
         $dto = $this->base->resolve($userId, $jwtProfile);
 
         $permissions = $this->loadPermissions($dto->id);
-        if ($permissions === null) {
-            return $dto;
-        }
+        $extra = $permissions === null
+            ? ['_status' => ['permissions' => 'unavailable']]
+            : ['permissions' => $permissions];
 
         return new UserProfileDto(
             id:     $dto->id,
             email:  $dto->email,
             name:   $dto->name,
             locale: $dto->locale,
-            extra:  array_merge($dto->extra, ['permissions' => $permissions]),
+            extra:  array_merge($dto->extra, $extra),
         );
     }
 
@@ -65,7 +66,7 @@ final class FdwEnrichedJwtResolver implements UserProfileResolverInterface
     }
 
     /**
-     * @return list<string>|null  null si la FDW falla (degradación silenciosa).
+     * @return list<string>|null  null si la FDW falla.
      */
     private function loadPermissions(string $userId): ?array
     {
@@ -84,9 +85,9 @@ final class FdwEnrichedJwtResolver implements UserProfileResolverInterface
                     ->values()
                     ->all(),
             );
-        } catch (QueryException) {
-            return null;
-        } catch (Throwable) {
+        } catch (QueryException $e) {
+            Log::warning('User permissions unavailable', ['error' => $e->getPrevious()?->getMessage() ?? $e->getMessage()]);
+
             return null;
         }
     }

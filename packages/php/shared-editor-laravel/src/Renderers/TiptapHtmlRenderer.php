@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Maya\Editor\Renderers;
 
+use Maya\Editor\Support\EmbeddedImage;
+
 /**
  * Converts a ProseMirror/TipTap JSON document to safe HTML.
  *
@@ -24,33 +26,61 @@ namespace Maya\Editor\Renderers;
  */
 final class TiptapHtmlRenderer
 {
+    /** Mismo máximo que la extensión `Indent` del editor. */
+    private const MAX_INDENT = 8;
+
+    /** El editor pinta el resaltado sin color con `<mark>`, amarillo en los navegadores. */
+    private const DEFAULT_HIGHLIGHT = '#ffff00';
+
+    /**
+     * @internal  se usa con {@see renderDoc()} y {@see renderNodes()}
+     *
+     * @param  list<string>  $imageBaseUrls
+     */
+    public function __construct(
+        private readonly array $imageBaseUrls = [],
+    ) {}
+
     /**
      * Render a full ProseMirror doc node.
      *
      * @param  array<string, mixed>  $doc
+     * @param  list<string>  $imageBaseUrls  URL de las que se admiten imágenes, p. ej.
+     *                                       `https://api.ejemplo.es/media`. El HTML puede acabar en un
+     *                                       proceso del servidor que las descargue: solo URL propias.
+     *                                       Las demás imágenes por URL quedan como enlace.
      */
-    public static function renderDoc(array $doc): string
+    public static function renderDoc(array $doc, array $imageBaseUrls = []): string
     {
         if (($doc['type'] ?? null) !== 'doc') {
             return '';
         }
 
-        return self::renderNodes((array) ($doc['content'] ?? []));
+        return self::renderNodes((array) ($doc['content'] ?? []), $imageBaseUrls);
     }
 
     /**
      * Render an array of block-level nodes.
      *
      * @param  array<int, array<string, mixed>>  $nodes
+     * @param  list<string>  $imageBaseUrls  {@see renderDoc()}
      */
-    public static function renderNodes(array $nodes): string
+    public static function renderNodes(array $nodes, array $imageBaseUrls = []): string
+    {
+        return (new self($imageBaseUrls))->renderBlocks($nodes);
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $nodes
+     */
+    private function renderBlocks(array $nodes): string
     {
         $buffer = '';
         foreach ($nodes as $node) {
             if (! is_array($node)) {
                 continue;
             }
-            $buffer .= self::renderNode($node);
+            $buffer .= $this->renderNode($node);
         }
 
         return $buffer;
@@ -59,34 +89,51 @@ final class TiptapHtmlRenderer
     /**
      * @param  array<string, mixed>  $node
      */
-    private static function renderNode(array $node): string
+    private function renderNode(array $node): string
     {
         $type = (string) ($node['type'] ?? 'paragraph');
         $attrs = (array) ($node['attrs'] ?? []);
         $content = (array) ($node['content'] ?? []);
-        $inline = self::renderInline($content);
 
         $style = self::attrsToStyle($attrs);
         $styleAttr = $style !== '' ? ' style="'.self::escape($style).'"' : '';
 
         return match ($type) {
-            'heading' => self::renderHeading($attrs, $inline, $styleAttr),
-            'paragraph' => '<p'.$styleAttr.'>'.$inline.'</p>',
-            'bulletList' => '<ul>'.self::renderNodes($content).'</ul>',
-            'orderedList' => '<ol>'.self::renderNodes($content).'</ol>',
-            'listItem' => '<li'.$styleAttr.'>'.self::renderListItemContent($content).'</li>',
-            'taskList' => '<ul class="checklist">'.self::renderNodes($content).'</ul>',
-            'taskItem' => self::renderTaskItem($attrs, $content, $styleAttr),
-            'blockquote' => '<blockquote'.$styleAttr.'>'.self::renderNodes($content).'</blockquote>',
+            'heading' => self::renderHeading($attrs, $this->renderInline($content), $styleAttr),
+            'paragraph' => '<p'.$styleAttr.'>'.$this->renderInline($content).'</p>',
+            'bulletList' => '<ul>'.$this->renderBlocks($content).'</ul>',
+            'orderedList' => $this->renderOrderedList($attrs, $content),
+            'listItem' => '<li'.$styleAttr.'>'.$this->renderListItemContent($content).'</li>',
+            'taskList' => '<ul class="checklist">'.$this->renderBlocks($content).'</ul>',
+            'taskItem' => $this->renderTaskItem($attrs, $content, $styleAttr),
+            'blockquote' => '<blockquote'.$styleAttr.'>'.$this->renderBlocks($content).'</blockquote>',
             'codeBlock' => '<pre><code>'.self::escapeText($content).'</code></pre>',
-            'table' => self::renderTable($content),
-            'image' => self::renderImage($attrs),
+            'table' => $this->renderTable($content),
+            'image' => $this->renderImage($attrs),
             'horizontalRule' => '<hr>',
             'hardBreak' => '<br>',
             'iframe' => self::renderIframe($attrs),
-            'alert' => self::renderAlert($attrs, $content),
-            default => '<div data-node-type="'.self::escape($type).'"'.$styleAttr.'>'.$inline.'</div>',
+            'alert' => $this->renderAlert($attrs, $content),
+            default => '<div data-node-type="'.self::escape($type).'"'.$styleAttr.'>'.$this->renderUnknownContent($content).'</div>',
         };
+    }
+
+    /**
+     * Un bloque desconocido puede llevar texto suelto u otros bloques.
+     *
+     * @param  array<int, array<string, mixed>>  $content
+     */
+    private function renderUnknownContent(array $content): string
+    {
+        $out = '';
+        foreach ($content as $child) {
+            if (! is_array($child)) {
+                continue;
+            }
+            $out .= ($child['type'] ?? 'text') === 'text' ? $this->renderInline([$child]) : $this->renderNode($child);
+        }
+
+        return $out;
     }
 
     /**
@@ -101,11 +148,25 @@ final class TiptapHtmlRenderer
     }
 
     /**
-     * listItem content is typically [paragraph(...), nestedList?].
+     * @param  array<string, mixed>  $attrs
+     * @param  array<int, array<string, mixed>>  $content
+     */
+    private function renderOrderedList(array $attrs, array $content): string
+    {
+        $start = (int) ($attrs['start'] ?? 1);
+        $startAttr = $start !== 1 ? ' start="'.$start.'"' : '';
+
+        return '<ol'.$startAttr.'>'.$this->renderBlocks($content).'</ol>';
+    }
+
+    /**
+     * listItem content is typically [paragraph(...), nestedList?]. The opening
+     * paragraph is rendered inline; any later one keeps its `<p>`, or its text
+     * would run into the previous block.
      *
      * @param  array<int, array<string, mixed>>  $content
      */
-    private static function renderListItemContent(array $content): string
+    private function renderListItemContent(array $content): string
     {
         $out = '';
         foreach ($content as $child) {
@@ -113,10 +174,10 @@ final class TiptapHtmlRenderer
                 continue;
             }
             $type = (string) ($child['type'] ?? '');
-            if ($type === 'paragraph') {
-                $out .= self::renderInline((array) ($child['content'] ?? []));
+            if ($type === 'paragraph' && $out === '') {
+                $out .= $this->renderInline((array) ($child['content'] ?? []));
             } else {
-                $out .= self::renderNode($child);
+                $out .= $this->renderNode($child);
             }
         }
 
@@ -127,10 +188,10 @@ final class TiptapHtmlRenderer
      * @param  array<string, mixed>  $attrs
      * @param  array<int, array<string, mixed>>  $content
      */
-    private static function renderTaskItem(array $attrs, array $content, string $styleAttr): string
+    private function renderTaskItem(array $attrs, array $content, string $styleAttr): string
     {
         $checked = ! empty($attrs['checked']) ? ' checked' : '';
-        $inner = self::renderListItemContent($content);
+        $inner = $this->renderListItemContent($content);
 
         return '<li'.$styleAttr.'><input type="checkbox" disabled'.$checked.'> '.$inner.'</li>';
     }
@@ -138,7 +199,7 @@ final class TiptapHtmlRenderer
     /**
      * @param  array<int, array<string, mixed>>  $rows
      */
-    private static function renderTable(array $rows): string
+    private function renderTable(array $rows): string
     {
         $rowNodes = [];
         foreach ($rows as $row) {
@@ -172,9 +233,9 @@ final class TiptapHtmlRenderer
         $tbody = '';
         foreach ($rowNodes as $index => $row) {
             if ($index < $headerRowCount) {
-                $thead .= self::renderTableRow($row, true);
+                $thead .= $this->renderTableRow($row, true);
             } else {
-                $tbody .= self::renderTableRow($row, false);
+                $tbody .= $this->renderTableRow($row, false);
             }
         }
 
@@ -215,7 +276,7 @@ final class TiptapHtmlRenderer
      *
      * @param  array<string, mixed>  $row
      */
-    private static function renderTableRow(array $row, bool $headerContext): string
+    private function renderTableRow(array $row, bool $headerContext): string
     {
         $html = '<tr>';
         $cells = (array) ($row['content'] ?? []);
@@ -230,7 +291,7 @@ final class TiptapHtmlRenderer
             $colAttr = $colspan > 1 ? ' colspan="'.$colspan.'"' : '';
             $rowAttr = $rowspan > 1 ? ' rowspan="'.$rowspan.'"' : '';
 
-            $cellHtml = self::renderNodes((array) ($cell['content'] ?? []));
+            $cellHtml = $this->renderBlocks((array) ($cell['content'] ?? []));
 
             $tag = ($headerContext || $cellType === 'tableHeader') ? 'th' : 'td';
             $html .= '<'.$tag.$colAttr.$rowAttr.'>'.$cellHtml.'</'.$tag.'>';
@@ -242,16 +303,20 @@ final class TiptapHtmlRenderer
     /**
      * @param  array<string, mixed>  $attrs
      */
-    private static function renderImage(array $attrs): string
+    private function renderImage(array $attrs): string
     {
-        $src = self::validateImageSrc((string) ($attrs['src'] ?? ''));
+        $src = (string) ($attrs['src'] ?? '');
         $alt = (string) ($attrs['alt'] ?? '');
         $caption = (string) ($attrs['caption'] ?? '');
-        if ($src === '') {
+        $allowedSrc = $this->isFromApp($src) ? $src : EmbeddedImage::fromDataUri($src)?->toDataUri();
+
+        if ($allowedSrc !== null) {
+            $img = '<img src="'.self::escape($allowedSrc).'" alt="'.self::escape($alt).'">';
+        } elseif (preg_match('#^https?://#i', $src) === 1) {
+            $img = '<a href="'.self::escape($src).'">'.self::escape($alt !== '' ? $alt : $src).'</a>';
+        } else {
             return '';
         }
-
-        $img = '<img src="'.self::escape($src).'" alt="'.self::escape($alt).'">';
 
         return $caption !== ''
             ? '<figure>'.$img.'<figcaption>'.self::escape($caption).'</figcaption></figure>'
@@ -259,25 +324,28 @@ final class TiptapHtmlRenderer
     }
 
     /**
+     * Solo `https:`, y sin `allow-same-origin`: junto a `allow-scripts` anularía
+     * el aislamiento del `sandbox`.
+     *
      * @param  array<string, mixed>  $attrs
      */
     private static function renderIframe(array $attrs): string
     {
-        $src = (string) ($attrs['src'] ?? '');
-        if ($src === '') {
+        $src = trim((string) ($attrs['src'] ?? ''));
+        if (preg_match('/^https:\/\//i', $src) !== 1) {
             return '';
         }
         $title = (string) ($attrs['title'] ?? '');
         $titleAttr = $title !== '' ? ' title="'.self::escape($title).'"' : '';
 
-        return '<iframe src="'.self::escape($src).'"'.$titleAttr.' sandbox="allow-scripts allow-same-origin" loading="lazy"></iframe>';
+        return '<iframe src="'.self::escape($src).'"'.$titleAttr.' sandbox="allow-scripts" loading="lazy"></iframe>';
     }
 
     /**
      * @param  array<string, mixed>  $attrs
      * @param  array<int, array<string, mixed>>  $content
      */
-    private static function renderAlert(array $attrs, array $content): string
+    private function renderAlert(array $attrs, array $content): string
     {
         $variant = (string) ($attrs['variant'] ?? 'info');
         $allowed = ['info', 'warning', 'success', 'danger'];
@@ -285,7 +353,7 @@ final class TiptapHtmlRenderer
             $variant = 'info';
         }
 
-        return '<aside class="alert alert-'.$variant.'" role="note">'.self::renderNodes($content).'</aside>';
+        return '<aside class="alert alert-'.$variant.'" role="note">'.$this->renderBlocks($content).'</aside>';
     }
 
     /**
@@ -293,7 +361,7 @@ final class TiptapHtmlRenderer
      *
      * @param  array<int, array<string, mixed>>  $content
      */
-    private static function renderInline(array $content): string
+    private function renderInline(array $content): string
     {
         $out = '';
         foreach ($content as $node) {
@@ -307,6 +375,12 @@ final class TiptapHtmlRenderer
                 $out .= self::wrapMarks($text, $marks);
             } elseif ($type === 'hardBreak') {
                 $out .= '<br>';
+            } elseif ($type === 'image') {
+                // Un `<figure>` no puede ir dentro de un párrafo.
+                $out .= $this->renderImage(['caption' => ''] + (array) ($node['attrs'] ?? []));
+            } else {
+                // Un elemento desconocido no se pinta, pero el texto que lleva sí.
+                $out .= $this->renderInline((array) ($node['content'] ?? []));
             }
         }
 
@@ -344,7 +418,7 @@ final class TiptapHtmlRenderer
                 'code' => $hasCode = true,
                 'link' => $link = (string) ($markAttrs['href'] ?? ''),
                 'textStyle' => $textColor = (string) ($markAttrs['color'] ?? ''),
-                'highlight' => $bgColor = (string) ($markAttrs['color'] ?? ''),
+                'highlight' => $bgColor = (string) ($markAttrs['color'] ?? '') ?: self::DEFAULT_HIGHLIGHT,
                 default => null,
             };
         }
@@ -352,7 +426,7 @@ final class TiptapHtmlRenderer
         if ($textColor !== null && $textColor !== '') {
             $text = '<span style="color:'.self::sanitizeColor($textColor).'">'.$text.'</span>';
         }
-        if ($bgColor !== null && $bgColor !== '') {
+        if ($bgColor !== null) {
             $text = '<span style="background-color:'.self::sanitizeColor($bgColor).'">'.$text.'</span>';
         }
         if ($hasBold) {
@@ -386,7 +460,7 @@ final class TiptapHtmlRenderer
     }
 
     /**
-     * Map node attrs (textColor, backgroundColor, textAlign) to inline CSS.
+     * Map node attrs (textColor, backgroundColor, textAlign, indent) to inline CSS.
      *
      * @param  array<string, mixed>  $attrs
      */
@@ -404,6 +478,10 @@ final class TiptapHtmlRenderer
             if (in_array($align, ['left', 'center', 'right', 'justify'], true)) {
                 $parts[] = 'text-align:'.$align;
             }
+        }
+        $indent = min(self::MAX_INDENT, (int) ($attrs['indent'] ?? 0));
+        if ($indent > 0) {
+            $parts[] = 'margin-left:'.($indent * 2).'em';
         }
 
         return implode(';', $parts);
@@ -432,31 +510,35 @@ final class TiptapHtmlRenderer
     }
 
     /**
-     * Validate an image src. Allows http(s), relative paths/fragments and
-     * inline `data:image/*` payloads (legitimate base64 images); rejects
-     * anything else (javascript:, data:text/html, quote-injection garbage…)
-     * by returning an empty string so the image is dropped.
+     * El resto de la URL se limita a caracteres sin doble lectura: no puede cambiar de servidor ni
+     * salirse de la carpeta.
      */
-    private static function validateImageSrc(string $src): string
+    private function isFromApp(string $src): bool
     {
-        if ($src === '') {
-            return '';
+        foreach ($this->imageBaseUrls as $baseUrl) {
+            $base = rtrim($baseUrl, '/').'/';
+            $rest = substr($src, strlen($base));
+
+            if ($base !== '/' && str_starts_with($src, $base)
+                && preg_match('#^[\w.~%?&=+,/-]+$#D', $rest) === 1
+                && ! str_contains(rawurldecode($rest), '..')) {
+                return true;
+            }
         }
 
-        $pattern = '/^(https?:|data:image\/|#|\/|\.\/|\.\.\/)/i';
-        if (preg_match($pattern, $src) === 1) {
-            return $src;
-        }
-
-        return '';
+        return false;
     }
 
     /**
-     * Whitelist colors: hex / named / "default" → inherit.
+     * Whitelist colors: hex / rgb() / named; anything else → inherit.
      */
     private static function sanitizeColor(string $value): string
     {
         if (preg_match('/^#[0-9a-fA-F]{3,8}$/', $value) === 1) {
+            return $value;
+        }
+        $channel = '\s*(?:25[0-5]|2[0-4]\d|1?\d?\d)\s*';
+        if (preg_match('/^rgb\('.$channel.','.$channel.','.$channel.'\)$/iD', $value) === 1) {
             return $value;
         }
         $named = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'gray', 'black', 'white'];
@@ -489,6 +571,6 @@ final class TiptapHtmlRenderer
      */
     private static function escape(string $value): string
     {
-        return htmlspecialchars($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
     }
 }

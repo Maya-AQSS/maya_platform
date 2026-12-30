@@ -27,7 +27,8 @@ docker build -t maya/web-base:1.29                  docker/web-base
 `bcmath`, `gd` (jpeg/webp/freetype), `sockets`, `zip`, `redis` (phpredis 6.2) y
 OPcache con JIT; nginx, supervisord, tini, tzdata y procps. `php.ini` de
 producción (`docker/php-base/php/zz-maya.ini`), pool php-fpm en `127.0.0.1:9000`
-(`maya-pool.conf`), nginx en `:8080` sirviendo `public/` (`nginx/nginx.conf`).
+(`maya-pool.conf`), nginx en `:8080` sirviendo `public/` (`nginx/nginx.conf`), con
+`X-Content-Type-Options` y HSTS en todas las respuestas: las apps no tienen que ponerlas.
 
 **Contrato con la app.**
 

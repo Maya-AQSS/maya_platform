@@ -88,22 +88,20 @@ export function ConfirmDialog({
 
   if (!open) return null
 
-  const headerBg = variant === 'danger' ? 'bg-danger/5' : variant === 'teal' ? 'bg-odoo-teal/5' : 'bg-odoo-purple/5'
-
   return (
-    <div className="fixed inset-0 z-[400] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-in fade-in" role="presentation">
+    <div className="fixed inset-0 z-[400] flex items-center justify-center p-4 bg-black/50 animate-in fade-in" role="presentation">
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? descId : undefined}
-        className="relative w-full max-w-md rounded-xl border border-ui-border dark:border-ui-dark-border bg-ui-card dark:bg-ui-dark-card shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95"
+        className="relative w-full max-w-md rounded-lg border border-ui-border dark:border-ui-dark-border bg-ui-card dark:bg-ui-dark-card shadow-dropdown overflow-hidden flex flex-col animate-in zoom-in-95"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className={`px-6 py-5 border-b border-ui-border dark:border-ui-dark-border flex items-center gap-3 ${headerBg}`}>
-          {icon && <span className="text-2xl">{icon}</span>}
-          <h2 id={titleId} className="text-lg font-bold text-text-primary dark:text-text-dark-primary tracking-tight">
+        <div className="px-6 py-4 border-b border-ui-border dark:border-ui-dark-border flex items-center gap-3">
+          {icon && <span className="text-xl">{icon}</span>}
+          <h2 id={titleId} className="m-0 text-lg font-semibold text-text-primary dark:text-text-dark-primary">
             {title}
           </h2>
         </div>
@@ -111,7 +109,7 @@ export function ConfirmDialog({
         {description ? (
           <div
             id={descId}
-            className="px-6 py-6 text-sm text-text-secondary dark:text-text-dark-secondary leading-relaxed"
+            className="px-6 py-5 text-sm text-text-secondary dark:text-text-dark-secondary leading-relaxed"
           >
             {description}
           </div>
@@ -119,10 +117,10 @@ export function ConfirmDialog({
 
         {error ? (
           <div
-            className="px-4 py-2.5 border-b border-ui-border dark:border-ui-dark-border bg-error-light/15 dark:bg-error-dark/20"
+            className="px-4 py-2.5 border-b border-ui-border dark:border-ui-dark-border bg-danger/8"
             role="alert"
           >
-            <p className="text-xs font-medium text-danger-dark dark:text-danger">{error}</p>
+            <p className="text-xs font-medium text-danger">{error}</p>
           </div>
         ) : null}
 

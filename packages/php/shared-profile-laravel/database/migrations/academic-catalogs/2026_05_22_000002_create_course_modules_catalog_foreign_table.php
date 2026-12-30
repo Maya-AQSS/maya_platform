@@ -1,6 +1,7 @@
 <?php
 
 use Maya\Platform\Database\PostgresFdwMigration;
+use Maya\Profile\Database\FdwCredentials;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
@@ -80,8 +81,7 @@ return new class extends Migration
         $host     = (string) config('database.fdw.course_modules.host',     env('DB_HOST', 'maya_infra_postgres'));
         $port     = (string) config('database.fdw.course_modules.port',     '5432');
         $database = (string) config('database.fdw.course_modules.database', 'odoo');
-        $username = (string) config('database.fdw.course_modules.username', 'maya');
-        $password = (string) config('database.fdw.course_modules.password', 'secret');
+        [$username, $password] = FdwCredentials::for('course_modules');
         $schema   = (string) config('database.fdw.course_modules.schema',   'public');
 
         if (! PostgresFdwMigration::ensurePostgresFdwExtension('course_modules catalog')) {
@@ -129,16 +129,7 @@ return new class extends Migration
         ");
 
         // Revocar escritura en las foreign tables.
-        try {
-            $appUser = config('database.connections.pgsql.username');
-            if (is_string($appUser) && $appUser !== '') {
-                DB::statement('REVOKE INSERT, UPDATE, DELETE ON '.self::FDW_TABLE_SUBJECT.' FROM "'.$appUser.'"');
-                DB::statement('REVOKE INSERT, UPDATE, DELETE ON '.self::FDW_TABLE_REL.' FROM "'.$appUser.'"');
-                DB::statement('GRANT SELECT ON '.self::FDW_TABLE_SUBJECT.' TO "'.$appUser.'"');
-                DB::statement('GRANT SELECT ON '.self::FDW_TABLE_REL.' TO "'.$appUser.'"');
-            }
-        } catch (\Throwable $e) {
-            logger()->warning("FDW course_modules grants: ".$e->getMessage());
-        }
+        PostgresFdwMigration::revokeAppUserWriteOnFdwRelation(self::FDW_TABLE_SUBJECT);
+        PostgresFdwMigration::revokeAppUserWriteOnFdwRelation(self::FDW_TABLE_REL);
     }
 };

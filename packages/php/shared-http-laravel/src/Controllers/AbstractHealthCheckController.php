@@ -4,7 +4,10 @@ namespace Maya\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Maya\Http\Health\HealthCheck;
+use Throwable;
 
 /**
  * Controlador base con tres endpoints estándar:
@@ -20,6 +23,10 @@ use Maya\Http\Health\HealthCheck;
  *
  *   // Opcional: subset usado en /ready (por defecto = checks())
  *   protected function readinessChecks(): array { ... }
+ *
+ * Son endpoints sin autenticación: solo responden el estado de cada check. El
+ * `message` de los que fallan (host, usuario, SQL…) va al log. Como cualquiera puede llamarlos,
+ * cada check avisa una vez por minuto; las repeticiones se anotan en `info`.
  */
 abstract class AbstractHealthCheckController extends Controller
 {
@@ -65,9 +72,14 @@ abstract class AbstractHealthCheckController extends Controller
 
         foreach ($checks as $check) {
             $result = $check->check();
-            $results[$check->name()] = $result;
-            if (($result['status'] ?? 'error') !== 'ok') {
+            $status = $result['status'] ?? 'error';
+            $results[$check->name()] = ['status' => $status];
+            if ($status !== 'ok') {
                 $allOk = false;
+                Log::log($this->isFirstInAMinute($check->name()) ? 'warning' : 'info', 'Health check failed', [
+                    'check'  => $check->name(),
+                    'detail' => $result['message'] ?? null,
+                ]);
             }
         }
 
@@ -78,5 +90,17 @@ abstract class AbstractHealthCheckController extends Controller
             ],
             $allOk ? 200 : 503,
         );
+    }
+
+    private function isFirstInAMinute(string $check): bool
+    {
+        $key = "health_failure:{$check}";
+
+        try {
+            return Cache::add($key, 1, 60);
+        } catch (Throwable) {
+            // Lo que falla puede ser la propia caché: el límite pasa a los ficheros de este pod.
+            return rescue(fn (): bool => Cache::store('file')->add($key, 1, 60), true, false);
+        }
     }
 }

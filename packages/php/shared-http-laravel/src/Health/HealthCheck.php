@@ -12,7 +12,7 @@ interface HealthCheck
     public function name(): string;
 
     /**
-     * Ejecuta la verificación.
+     * Ejecuta la verificación. `message` es para el log: no se enseña en `/health`.
      *
      * @return array{status: 'ok'|'error', message?: string}
      */

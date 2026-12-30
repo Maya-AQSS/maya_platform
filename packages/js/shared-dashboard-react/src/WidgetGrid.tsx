@@ -5,7 +5,8 @@ import type { LayoutItem, WidgetRegistry } from './types'
 
 const ResponsiveGridLayout = WidthProvider(Responsive)
 
-const BREAKPOINTS = { lg: 1200, md: 996, sm: 768, xs: 480, xxs: 0 }
+// `md` llega a 900 para que un portátil de 1280 px, con el menú abierto, use las 12 columnas.
+const BREAKPOINTS = { lg: 1200, md: 900, sm: 768, xs: 480, xxs: 0 }
 const COLS = { lg: 12, md: 12, sm: 6, xs: 4, xxs: 2 }
 
 interface WidgetGridProps {
@@ -82,8 +83,9 @@ export function WidgetGrid({
       layouts={{ lg: validItems, md: validItems, sm: validItems }}
       breakpoints={BREAKPOINTS}
       cols={COLS}
-      rowHeight={60}
+      rowHeight={72}
       margin={[16, 16]}
+      containerPadding={[0, 0]}
       isDraggable={editable}
       isResizable={editable}
       compactType={null}

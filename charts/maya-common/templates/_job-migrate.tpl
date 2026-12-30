@@ -55,6 +55,9 @@ spec:
           env:
             - name: MAYA_WAIT_FOR_DB
               value: "1"
+            {{- with include "maya-common.hideViewsPassword" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- include "maya-common.envInline" . | nindent 12 }}
           {{- if not .Values.vault.enabled }}
           envFrom:

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Maya\Editor\Converters\MarkdownToTiptap;
+use Maya\Editor\Renderers\TiptapHtmlRenderer;
 
 /** @param array<int,array<string,mixed>> $content */
 function findNode(array $content, string $type): ?array
@@ -55,6 +56,25 @@ it('converts a bullet list', function () {
     expect($list['content'])->toHaveCount(2);
 });
 
+it('parte una lista que mezcla tareas y puntos normales', function (string $markdown, array $expected) {
+    $lists = array_map(
+        fn (array $list) => [$list['type'], $list['attrs']['start'] ?? 1, array_column($list['content'], 'type')],
+        MarkdownToTiptap::convert($markdown),
+    );
+    expect($lists)->toBe($expected);
+})->with([
+    'viñetas' => ["- [ ] a\n- [x] b\n- c\n- [ ] d", [
+        ['taskList', 1, ['taskItem', 'taskItem']],
+        ['bulletList', 1, ['listItem']],
+        ['taskList', 1, ['taskItem']],
+    ]],
+    'numerada' => ["4. a\n5. [ ] b\n6. c", [
+        ['orderedList', 4, ['listItem']],
+        ['taskList', 1, ['taskItem']],
+        ['orderedList', 6, ['listItem']],
+    ]],
+]);
+
 it('converts a fenced code block keeping markdown literal inside', function () {
     $content = MarkdownToTiptap::convert("```\n## not a heading\n```");
     $code = findNode($content, 'codeBlock');
@@ -91,3 +111,12 @@ it('wraps a doc via convertToDoc', function () {
     expect($doc['type'])->toBe('doc');
     expect($doc['content'][0]['type'])->toBe('paragraph');
 });
+
+it('conserva el texto y las imágenes de los bloques HTML', function (string $markdown, string $html) {
+    expect(TiptapHtmlRenderer::renderNodes(MarkdownToTiptap::convert($markdown)))->toBe($html);
+})->with([
+    'párrafos' => ["<div>\n<p>uno <b>dos</b> és</p>\n<p>tres</p>\n</div>\n\nfin", '<p>uno dos és</p><p>tres</p><p>fin</p>'],
+    'imagen' => ['<img src="https://ejemplo.test/a.png" alt="foto">', '<a href="https://ejemplo.test/a.png">foto</a>'],
+    'Markdown entre etiquetas' => ["<details>\n<summary>más</summary>\n\n**dentro**\n\n</details>", '<p>más</p><p><strong>dentro</strong></p>'],
+    'comentario y script' => ["<!-- nota -->\n\n<script>x()</script>\n\nfin", '<p>fin</p>'],
+]);

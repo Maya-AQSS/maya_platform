@@ -30,6 +30,7 @@ function captureMigrationSql(callable $run, string $environment = 'production'):
 
         return true;
     });
+    DB::shouldReceive('transaction')->andReturnUsing(fn (Closure $callback) => $callback());
 
     app()->detectEnvironment(fn () => $environment);
     try {

@@ -32,6 +32,10 @@ The Keycloak user id (the JWT `sub`) is stored in Odoo as **`res_users.oauth_uid
 Every foreign table towards Odoo (`odoo_server`) reads a view of the `maya_apps` schema in `maya_erp`, never an Odoo table: the FDW user (`maya_fdw_reader`) can only read that schema. The common views live in `ceedcv-maya/shared-platform-laravel` (`database/views`) and each app's deployment creates them with `php artisan maya:views` (see its README). The `2026_10_15_000001_*` migrations of each group repoint the foreign tables (`users`, `teams`, `academic-catalogs`, `languages`: `ALTER FOREIGN TABLE … OPTIONS (SET schema_name 'maya_apps', SET table_name …)` with the same columns; `academic-assignments`: new foreign tables). Deploy them together with the views job (maya-common ≥ 0.3.0, `views.enabled: true`): without the views, the foreign tables fail when queried.
 
 
+**FDW credentials.** `database.fdw.<catalog>.username` and `.password` are required outside `local`; the migrations throw if they are missing.
+
+**Checking the views.** `php artisan maya:fdw-check` lists the local views that the applied migrations should have left and are not there, and exits with an error. Up to 0.23, a migration that could not activate `postgres_fdw` or set permissions was recorded as applied although PostgreSQL had rolled it back, and Laravel does not run it again. To repair a group: drop what is left of its local views and foreign tables, delete the rows of its migrations from `migrations` and run `php artisan migrate`.
+
 ## TypeScript / build notes
 PSR-4 autoload from `src/`. Service providers are registered via Laravel package discovery (no manual provider registration needed).
 

@@ -2,18 +2,10 @@
 
 declare(strict_types=1);
 
+use Illuminate\Database\Eloquent\Attributes\Table;
+use Illuminate\Database\Eloquent\MassAssignmentException;
+use Illuminate\Support\Facades\Schema;
 use Maya\Profile\Models\ReadOnlyFdwApplication;
-
-// ---------------------------------------------------------------------------
-// Anonymous subclass fixtures — bring the abstract model to life.
-//
-// NOTE: Do NOT override __construct() — Eloquent's HasEvents trait internally
-// calls `new static()` with zero arguments during boot, which would trigger an
-// ArgumentCountError for any constructor that requires parameters.
-//
-// The correct approach is to use the $table property directly (as real
-// application models do) or to instantiate with setTable() after construction.
-// ---------------------------------------------------------------------------
 
 /** Default table ('applications') subclass. */
 function makeApplicationModel(): ReadOnlyFdwApplication
@@ -21,13 +13,12 @@ function makeApplicationModel(): ReadOnlyFdwApplication
     return new class extends ReadOnlyFdwApplication {};
 }
 
-/** Custom-table subclass — overrides $table as a class property. */
-function makeApplicationModelWithTable(string $table): ReadOnlyFdwApplication
-{
-    $model = new class extends ReadOnlyFdwApplication {};
-    $model->setTable($table);
+#[Table('v_portal_applications')]
+class ApplicationWithTableAttribute extends ReadOnlyFdwApplication {}
 
-    return $model;
+class ApplicationWithTableProperty extends ReadOnlyFdwApplication
+{
+    protected $table = 'v_app_applications';
 }
 
 // ---------------------------------------------------------------------------
@@ -38,12 +29,19 @@ it('has UPDATED_AT constant set to null', function (): void {
     expect(ReadOnlyFdwApplication::UPDATED_AT)->toBeNull();
 });
 
-it('does not touch updated_at when saving (UPDATED_AT is null)', function (): void {
-    $model = makeApplicationModel();
+it('does not touch updated_at when saving (the view has no such column)', function (): void {
+    Schema::create('applications', function ($table): void {
+        $table->id();
+        $table->string('slug');
+        $table->timestamp('created_at')->nullable();
+    });
 
-    // The model should not track the "updated at" column at all.
-    expect($model->usesTimestamps())->toBeFalse();
-})->skip('usesTimestamps() checks both CREATED_AT and UPDATED_AT; tested via UPDATED_AT constant instead');
+    $model = makeApplicationModel()->forceFill(['slug' => 'dms']);
+    $model->save();
+    $model->forceFill(['slug' => 'logs'])->save();
+
+    expect($model->fresh()->only('slug'))->toBe(['slug' => 'logs']);
+});
 
 // ---------------------------------------------------------------------------
 // $guarded = ['*'] — model is read-only, mass-assignment is fully blocked
@@ -55,10 +53,8 @@ it('has guarded set to ["*"] (fully guarded)', function (): void {
     expect($model->getGuarded())->toBe(['*']);
 });
 
-it('is not unguarded', function (): void {
-    $model = makeApplicationModel();
-
-    expect($model->isUnguarded())->toBeFalse();
+it('rejects mass assignment', function (): void {
+    expect(fn () => makeApplicationModel()->fill(['slug' => 'dms']))->toThrow(MassAssignmentException::class);
 });
 
 // ---------------------------------------------------------------------------
@@ -88,11 +84,13 @@ it('uses "applications" as the default table name', function (): void {
 // Table is configurable via subclass override
 // ---------------------------------------------------------------------------
 
-it('allows subclasses to override the table name', function (): void {
-    $model = makeApplicationModelWithTable('fdw_applications');
-
-    expect($model->getTable())->toBe('fdw_applications');
-});
+it('allows subclasses to override the table name', function (string $class, string $table): void {
+    expect((new $class)->getTable())->toBe($table)
+        ->and((new $class)->getGuarded())->toBe(['*']);
+})->with([
+    'attribute' => [ApplicationWithTableAttribute::class, 'v_portal_applications'],
+    'property' => [ApplicationWithTableProperty::class, 'v_app_applications'],
+]);
 
 // ---------------------------------------------------------------------------
 // No relations defined on the abstract model itself

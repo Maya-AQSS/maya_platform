@@ -3,6 +3,7 @@
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 use Maya\Platform\Database\PostgresFdwMigration;
+use Maya\Profile\Database\FdwCredentials;
 
 /**
  * Permisos resueltos del usuario consumidos por `RequirePermissionMiddleware`
@@ -79,16 +80,13 @@ return new class extends Migration
             $host     = config('database.connections.pgsql.host');
             $port     = config('database.connections.pgsql.port');
             $database = config('database.fdw.user_permissions.database', 'maya_auth');
-            $username = config('database.fdw.user_permissions.username', 'maya');
-            $password = config('database.fdw.user_permissions.password', 'secret');
         } else {
             $host     = config('database.fdw.user_permissions.host');
             $port     = config('database.fdw.user_permissions.port');
             $database = config('database.fdw.user_permissions.database');
-            $username = config('database.fdw.user_permissions.username');
-            $password = config('database.fdw.user_permissions.password');
         }
 
+        [$username, $password] = FdwCredentials::for('user_permissions');
         $remoteView = (string) config('database.fdw.user_permissions.remote_view', self::VIEW_NAME);
 
         if (! PostgresFdwMigration::ensurePostgresFdwExtension('user permissions')) {
@@ -109,8 +107,8 @@ return new class extends Migration
             (string) $host,
             (string) $port,
             (string) $database,
-            (string) $username,
-            (string) $password,
+            $username,
+            $password,
         );
 
         PostgresFdwMigration::createForeignTableWithPassThroughView(

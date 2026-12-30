@@ -1,6 +1,7 @@
 export { AppLayout } from './AppLayout';
 export { Sidebar } from './Sidebar';
-export { SidebarUserBlock } from './SidebarUserBlock';
+export { TopBar } from './TopBar';
+export { UserMenu } from './UserMenu';
 export { MayaLogoIcon } from './MayaLogoIcon';
 export { useDarkMode } from './useDarkMode';
 export {

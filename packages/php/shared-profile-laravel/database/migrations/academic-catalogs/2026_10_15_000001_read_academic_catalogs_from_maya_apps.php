@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\DB;
  *   course_modules_rel_fdw     maya_core_study_maya_core_subject_rel  → maya_apps.v_app_study_subjects
  *
  * - `testing` / BD `*_test`: no-op (tablas físicas).
- * - resto: `ALTER FOREIGN TABLE … OPTIONS (SET schema_name, SET table_name)` (si la tabla existe).
+ * - resto: `ALTER FOREIGN TABLE … OPTIONS (SET schema_name, SET table_name)`.
  */
 return new class extends Migration
 {
@@ -46,7 +46,7 @@ return new class extends Migration
         }
 
         foreach (self::FOREIGN_TABLES as $table => [$view]) {
-            DB::statement("ALTER FOREIGN TABLE IF EXISTS {$table} OPTIONS (SET schema_name 'maya_apps', SET table_name '{$view}')");
+            DB::statement("ALTER FOREIGN TABLE {$table} OPTIONS (SET schema_name 'maya_apps', SET table_name '{$view}')");
         }
     }
 

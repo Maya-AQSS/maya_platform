@@ -10,7 +10,7 @@ export const TextInput = forwardRef<HTMLInputElement, Props>(function TextInput(
   { fieldSize = 'md', error, className = '', ...rest },
   ref,
 ) {
-  const errorCls = error ? 'border-danger dark:border-danger' : ''
+  const errorCls = error ? 'border-danger! focus:ring-danger/20!' : ''
   return (
     <input
       ref={ref}

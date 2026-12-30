@@ -124,25 +124,30 @@ trait HasTranslations
      */
     public function syncTranslations(string $field, array $valuesByLocale): void
     {
-        $keep = [];
+        $this->translations()->getConnection()->transaction(function () use ($field, $valuesByLocale): void {
+            $keep = [];
 
-        foreach ($valuesByLocale as $locale => $value) {
-            $clean = is_string($value) ? trim($value) : null;
-            if ($clean === null || $clean === '') {
-                continue;
+            foreach ($valuesByLocale as $locale => $value) {
+                $clean = is_string($value) ? trim($value) : null;
+                if ($clean === null || $clean === '') {
+                    continue;
+                }
+
+                $this->translations()->updateOrCreate(
+                    ['field' => $field, 'locale' => (string) $locale],
+                    ['value' => $clean],
+                );
+                $keep[] = (string) $locale;
             }
 
-            $this->translations()->updateOrCreate(
-                ['field' => $field, 'locale' => (string) $locale],
-                ['value' => $clean],
-            );
-            $keep[] = (string) $locale;
-        }
+            $stale = $this->translations()->where('field', $field);
+            if ($keep !== []) {
+                $stale->whereNotIn('locale', $keep);
+            }
+            $stale->delete();
+        });
 
-        $stale = $this->translations()->where('field', $field);
-        if ($keep !== []) {
-            $stale->whereNotIn('locale', $keep);
-        }
-        $stale->delete();
+        // La relación ya cargada seguiría devolviendo los valores anteriores.
+        $this->unsetRelation('translations');
     }
 }

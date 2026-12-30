@@ -34,7 +34,7 @@ abstract class PaginatedFilterRequest extends FormRequest
     }
 
     /**
-     * @return array<string, list<string>>
+     * @return array<string, list<mixed>>
      */
     public function rules(): array
     {
@@ -52,6 +52,7 @@ abstract class PaginatedFilterRequest extends FormRequest
             'per_page' => ['integer', 'min:1', 'max:100'],
             'sort_by'  => $sortByRules,
             'sort_dir' => ['nullable', 'in:asc,desc'],
+            'search'   => ['nullable', 'string'],
         ], $this->filterRules());
     }
 
@@ -104,6 +105,6 @@ abstract class PaginatedFilterRequest extends FormRequest
 
     public function getSortDir(): string
     {
-        return $this->input('sort_dir', 'desc');
+        return $this->input('sort_dir') ?? 'desc';
     }
 }

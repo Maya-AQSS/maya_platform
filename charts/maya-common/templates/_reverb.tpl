@@ -38,6 +38,9 @@ spec:
           envFrom:
             {{- include "maya-common.envFrom" . | nindent 12 }}
           env:
+            {{- with include "maya-common.hideViewsPassword" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             - name: MAYA_REVERB_PORT
               value: {{ .Values.reverb.port | quote }}
             {{- with .Values.reverb.extraEnv }}

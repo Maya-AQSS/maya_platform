@@ -2,10 +2,14 @@
 
 namespace Maya\Messaging\Logging;
 
+use BackedEnum;
+use DateTimeZone;
 use Maya\Messaging\Publishers\LogPublisher;
+use Maya\Messaging\Support\LocalLog;
 use Monolog\Handler\AbstractProcessingHandler;
 use Monolog\Level;
 use Monolog\LogRecord;
+use Stringable;
 use Throwable;
 
 /**
@@ -40,8 +44,10 @@ class RabbitMQLogHandler extends AbstractProcessingHandler
 
         $file = null;
         $line = null;
-        $errorCode = $context['error_code'] ?? null;
-        unset($context['error_code']);
+        $errorCode = $this->errorCodeToString($context['error_code'] ?? null);
+        if ($errorCode !== null) {
+            unset($context['error_code']);
+        }
 
         if ($exception instanceof Throwable) {
             $file = $exception->getFile();
@@ -58,17 +64,28 @@ class RabbitMQLogHandler extends AbstractProcessingHandler
                 file: $file,
                 line: $line,
                 metadata: $context,
-                occurredAt: $record->datetime->format('Y-m-d\\TH:i:s\\Z'),
+                occurredAt: $record->datetime->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\\TH:i:s\\Z'),
             );
         } catch (Throwable $e) {
-            // Never let logging break the app. Fall back to stderr so the
-            // container logs still show the failure.
-            fwrite(STDERR, sprintf(
-                "[rabbitmq-log-handler] publish failed: %s — original message: %s\n",
-                $e->getMessage(),
-                $record->message,
-            ));
+            // Never let logging break the app.
+            LocalLog::write('error', 'log.publish_failed', [
+                'error' => $e->getMessage(),
+                'message' => $record->message,
+            ]);
         }
+    }
+
+    /**
+     * `error_code` llega de cualquier `Log::error(..., ['error_code' => ...])`: un entero o un enum
+     * valen; lo que no se puede pasar a texto se queda en los metadatos.
+     */
+    private function errorCodeToString(mixed $code): ?string
+    {
+        if ($code instanceof BackedEnum) {
+            $code = $code->value;
+        }
+
+        return is_scalar($code) || $code instanceof Stringable ? (string) $code : null;
     }
 
     private function shortTrace(Throwable $exception): string

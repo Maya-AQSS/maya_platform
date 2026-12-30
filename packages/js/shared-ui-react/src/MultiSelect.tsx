@@ -117,8 +117,8 @@ export function MultiSelect({
         className={[
           'w-full flex items-center justify-between gap-2',
           'bg-ui-card dark:bg-ui-dark-card border rounded-md',
-          'text-text-primary dark:text-text-dark-primary px-3 py-2 text-sm text-left',
-          'outline-none transition-colors',
+          'text-text-primary dark:text-text-dark-primary min-h-9 px-3 py-1.5 text-sm text-left',
+          'outline-none transition-colors focus-visible:ring-2 focus-visible:ring-odoo-purple/20',
           open
             ? 'border-odoo-purple dark:border-odoo-dark-purple'
             : 'border-ui-border dark:border-ui-dark-border',
@@ -151,7 +151,7 @@ export function MultiSelect({
           role="listbox"
           aria-multiselectable
           className={[
-            'absolute z-50 mt-1 w-full rounded-md border shadow-lg',
+            'absolute z-50 mt-1 w-full rounded-lg border shadow-dropdown',
             'border-ui-border dark:border-ui-dark-border',
             'bg-ui-card dark:bg-ui-dark-card',
             'max-h-60 overflow-y-auto',

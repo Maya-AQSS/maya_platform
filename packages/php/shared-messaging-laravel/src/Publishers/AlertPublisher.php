@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use Maya\Messaging\Contracts\MessagePublisher;
 use Maya\Messaging\Jobs\RetryAmqpPublishJob;
+use Ramsey\Uuid\Uuid;
 use Throwable;
 
 /**
@@ -53,11 +54,15 @@ class AlertPublisher
             'created_at' => $createdAt ?? now()->toIso8601ZuluString(),
         ];
 
+        $routingKey = "{$ruleSlug}.{$severity}";
+        $properties = ['message_id' => Uuid::uuid4()->toString()];
+
         try {
             $this->publisher->publish(
                 exchange: $this->exchange,
-                routingKey: "{$ruleSlug}.{$severity}",
+                routingKey: $routingKey,
                 payload: $payload,
+                properties: $properties,
             );
         } catch (Throwable $e) {
             Log::warning('alert.publish_failed', [
@@ -67,19 +72,10 @@ class AlertPublisher
                 'error'     => $e->getMessage(),
             ]);
 
-            try {
-                RetryAmqpPublishJob::dispatch(
-                    exchange: $this->exchange,
-                    routingKey: "{$ruleSlug}.{$severity}",
-                    payload: $payload,
-                );
-            } catch (Throwable $dbError) {
-                Log::error('amqp.queue_fallback_failed', [
-                    'exchange'    => $this->exchange,
-                    'routing_key' => "{$ruleSlug}.{$severity}",
-                    'error'       => $dbError->getMessage(),
-                ]);
-            }
+            RetryAmqpPublishJob::enqueue($this->exchange, $routingKey, $payload, $properties, [
+                'title'      => $title,
+                'created_at' => $payload['created_at'],
+            ]);
         }
 
         $isCritical = in_array($severity, ['critical', 'high'], true);
@@ -106,6 +102,14 @@ class AlertPublisher
                     scope: 'dashboard',
                 );
             } else {
+                if ($recipientIds === []) {
+                    Log::warning('alert.no_recipients', [
+                        'rule_slug' => $ruleSlug,
+                        'severity'  => $severity,
+                        'title'     => $title,
+                    ]);
+                }
+
                 foreach ($recipientIds as $recipientId) {
                     $this->notificationPublisher->send(
                         type: "alert.{$ruleSlug}",
